@@ -26,7 +26,7 @@ except ImportError:
     DEFAULT_RISK_FIXED_AMOUNT = 5.0
     DEFAULT_RISK_PERCENT = 0.015
     PORTFOLIO_BASKET = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "DOGE_USDT"]
-    PORTFOLIO_WEIGHTS = {"BTC_USDT": 0.35, "ETH_USDT": 0.30, "SOL_USDT": 0.25, "DOGE_USDT": 0.10}
+    PORTFOLIO_WEIGHTS = {"BTC_USDT": 0.45, "ETH_USDT": 0.10, "SOL_USDT": 0.35, "DOGE_USDT": 0.10}
 
 
 # Global Candlestick cache to avoid duplicate API requests

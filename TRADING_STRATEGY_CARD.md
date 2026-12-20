@@ -10,7 +10,7 @@
 | 卡片属性 | 规范说明 |
 |---|---|
 | **策略名称** | V1 Post-ETF 机构化多资产自适应量化策略 (V1 Institutional Multi-Asset Strategy) |
-| **交易标的与配资** | **BTC_USDT (35%)** ｜ **ETH_USDT (30%)** ｜ **SOL_USDT (25%)** ｜ **DOGE_USDT (10%)** |
+| **交易标的与配资** | **BTC_USDT (45%)** ｜ **ETH_USDT (10%)** ｜ **SOL_USDT (35%)** ｜ **DOGE_USDT (10%)** |
 | **交易类型** | USDT 保证金永续合约 (USDT-Margined Perpetuals) |
 | **交易杠杆** | **10x** (开仓前由 API 自动强制同步覆盖交易所服务器) |
 | **调度频率** | 外部 `cron-job.org` **每 5 分钟** 定时轮询调度 (`*/5 * * * *`) |

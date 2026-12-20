@@ -61,9 +61,9 @@ def test_portfolio_weight_risk_allocation_percent_and_fixed(monkeypatch):
     r_sol = config.get_risk_amount(700.0, contract="SOL_USDT")
     r_doge = config.get_risk_amount(700.0, contract="DOGE_USDT")
 
-    assert r_btc["amount"] == pytest.approx(700.0 * 0.35 * 0.008)
-    assert r_eth["amount"] == pytest.approx(700.0 * 0.30 * 0.008)
-    assert r_sol["amount"] == pytest.approx(700.0 * 0.25 * 0.008)
+    assert r_btc["amount"] == pytest.approx(700.0 * 0.45 * 0.008)
+    assert r_eth["amount"] == pytest.approx(700.0 * 0.10 * 0.008)
+    assert r_sol["amount"] == pytest.approx(700.0 * 0.35 * 0.008)
     assert r_doge["amount"] == pytest.approx(700.0 * 0.10 * 0.008)
     assert (r_btc["amount"] + r_eth["amount"] + r_sol["amount"] + r_doge["amount"]) == pytest.approx(700.0 * 0.008)
 
@@ -74,7 +74,7 @@ def test_portfolio_weight_risk_allocation_percent_and_fixed(monkeypatch):
 
     f_btc = config.get_risk_amount(700.0, contract="BTC_USDT")
     f_doge = config.get_risk_amount(700.0, contract="DOGE_USDT")
-    assert f_btc["amount"] == pytest.approx(3.5)
+    assert f_btc["amount"] == pytest.approx(4.5)
     assert f_doge["amount"] == pytest.approx(1.0)
 
     # Defaults aligned with card

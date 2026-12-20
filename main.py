@@ -2,9 +2,9 @@
 """
 Post-ETF V1 Classic Multi-Asset Quantitative Trading Script.
 Executes signal analysis, risk management, and order execution across:
-  - BTC_USDT (35% weight)
-  - ETH_USDT (30% weight)
-  - SOL_USDT (25% weight)
+  - BTC_USDT (45% weight)
+  - ETH_USDT (10% weight)
+  - SOL_USDT (35% weight)
   - DOGE_USDT (10% weight)
 
 Usage:

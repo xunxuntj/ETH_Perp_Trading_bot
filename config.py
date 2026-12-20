@@ -50,9 +50,9 @@ FACE_VALUE = float(os.environ.get("FACE_VALUE", str(_default_fv)))
 # ============ Post-ETF 机构化多资产组合配置 ============
 PORTFOLIO_BASKET = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "DOGE_USDT"]
 PORTFOLIO_WEIGHTS = {
-    "BTC_USDT": 0.35,
-    "ETH_USDT": 0.30,
-    "SOL_USDT": 0.25,
+    "BTC_USDT": 0.45,
+    "ETH_USDT": 0.10,
+    "SOL_USDT": 0.35,
     "DOGE_USDT": 0.10
 }
 APPLY_PORTFOLIO_WEIGHTS = os.environ.get("APPLY_PORTFOLIO_WEIGHTS", "true").lower() == "true"
