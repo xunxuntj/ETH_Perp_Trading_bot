@@ -331,3 +331,42 @@ def test_combined_global_circuit_breaker_locks_both_pods():
 
     assert PodN1CarryXSecStrategy(main_client, "SOL_USDT", ctx).analyze().action == "circuit_breaker"
     assert PodN2SafeFundStrategy(sub_client, "BTC_USDT", ctx).analyze().action == "circuit_breaker"
+
+
+def test_gate_client_handles_400_uninitialized_position_and_dual_mode(monkeypatch):
+    gc = GateClient("k", "s")
+
+    # 1. HTTP 400 POSITION_NOT_FOUND / USER_NOT_FOUND returns None cleanly
+    resp_400_not_found = MagicMock()
+    resp_400_not_found.status_code = 400
+    resp_400_not_found.json.return_value = {"label": "POSITION_NOT_FOUND", "message": "position not found"}
+    monkeypatch.setattr(gc.session, "get", lambda *a, **kw: resp_400_not_found)
+    assert gc.get_positions("LINK_USDT") is None
+
+    # 2. HTTP 400 Dual Mode auto-switches via POST /dual_mode?dual_mode=false and retries cleanly
+    calls = {"get": 0, "post": 0}
+
+    def _fake_get(*a, **kw):
+        calls["get"] += 1
+        r = MagicMock()
+        if calls["get"] == 1:
+            r.status_code = 400
+            r.json.return_value = {"label": "INVALID_PARAM_VALUE", "message": "in dual mode"}
+        else:
+            r.status_code = 200
+            r.json.return_value = {"size": 0}
+        return r
+
+    def _fake_post(*a, **kw):
+        calls["post"] += 1
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = {"in_dual_mode": False}
+        return r
+
+    monkeypatch.setattr(gc.session, "get", _fake_get)
+    monkeypatch.setattr(gc.session, "post", _fake_post)
+    assert gc.get_positions("BTC_USDT") is None
+    assert calls["post"] == 1
+    assert calls["get"] == 2
+

@@ -38,6 +38,7 @@ class GateClient:
         gate_debug = os.getenv('GATE_DEBUG', '').lower()
         self.debug = bool(debug or (gate_debug not in ('', '0', 'false', 'no', 'off')))
         self._contract_cache = {}
+        self._in_dual_mode = False
     
     def _clean_text(self, text: str) -> str:
         """
@@ -123,8 +124,96 @@ class GateClient:
         
         return df
     
-    def get_positions(self, contract: str) -> Optional[dict]:
+    def ensure_single_position_mode(self) -> bool:
+        """
+        Switch Gate.io USDT perpetual account from dual (hedge) mode to single (one-way) mode
+        when flat, ensuring /positions/{contract} and auto_size='close' stop orders work uniformly.
+        """
+        url_path = "/api/v4/futures/usdt/dual_mode"
+        full_url = f"{BASE_URL}/futures/usdt/dual_mode"
+        query_string = "dual_mode=false"
+        try:
+            headers = self._sign("POST", url_path, query_string, "")
+            resp = self.session.post(
+                full_url,
+                params={"dual_mode": "false"},
+                data="",
+                headers=headers,
+                timeout=self.timeout,
+            )
+            if resp.status_code in (200, 201):
+                self._in_dual_mode = False
+                print("[GATE INFO] 已自动将合约账户切换为单向持仓模式 (dual_mode=false)")
+                return True
+        except Exception as exc:
+            print(f"[GATE WARNING] 自动切换单向持仓模式失败: {exc}")
+        return False
+
+    def _handle_position_400(self, resp, contract: str, retry_fn):
+        """
+        Handle Gate.io HTTP 400 on GET /futures/usdt/positions/{contract}:
+          - POSITION_NOT_FOUND / USER_NOT_FOUND (uninitialized contract or brand-new futures sub-account) -> None
+          - Dual-mode mismatch -> auto-switch to single mode once and retry, or query /dual_comp/positions/{contract}
+        """
+        label = ""
+        msg = ""
+        raw_body = ""
+        try:
+            raw_body = (resp.text or "")[:240]
+        except Exception:
+            raw_body = ""
+        print(f"[GATE INFO] positions/{contract} HTTP 400 body: {raw_body}")
+        try:
+            err = resp.json()
+            if isinstance(err, dict):
+                label = str(err.get("label", "")).upper()
+                msg = str(err.get("message", "")).lower()
+        except Exception:
+            msg = raw_body.lower()
+
+        if (
+            label in ("POSITION_NOT_FOUND", "USER_NOT_FOUND", "CONTRACT_NOT_FOUND", "POSITION_EMPTY")
+            or "not found" in msg
+            or "not exist" in msg
+            or "user_not_found" in msg
+            or "position_not_found" in msg
+        ):
+            return True, None
+
+        if "dual" in label.lower() or "dual" in msg or self._in_dual_mode:
+            if self.ensure_single_position_mode():
+                return True, retry_fn()
+            # Read-only fallback via /dual_comp/positions/{contract} if dual_mode switch wasn't allowed
+            dual_path = f"/api/v4/futures/usdt/dual_comp/positions/{contract}"
+            dual_url = f"{BASE_URL}/futures/usdt/dual_comp/positions/{contract}"
+            d_headers = self._sign("GET", dual_path, "", "")
+            d_resp = self.session.get(dual_url, headers=d_headers, timeout=self.timeout)
+            if d_resp.status_code in (400, 404):
+                return True, None
+            if d_resp.status_code == 200:
+                items = d_resp.json()
+                if isinstance(items, list):
+                    for it in items:
+                        sz = int(float(it.get("size", 0) or 0))
+                        if sz != 0:
+                            return True, {
+                                "size": sz,
+                                "entry_price": float(it.get("entry_price", 0) or 0),
+                                "mark_price": float(it.get("mark_price", 0) or 0),
+                                "liq_price": float(it["liq_price"]) if it.get("liq_price") else None,
+                                "unrealised_pnl": float(it.get("unrealised_pnl", 0) or 0),
+                                "leverage": int(it.get("leverage", 1) or 1),
+                                "margin": float(it.get("margin", 0) or 0),
+                            }
+                    return True, None
+
+        return False, None
+
+    def get_positions(self, contract: str, _retried: bool = False) -> Optional[dict]:
         """获取当前持仓"""
+        if self._in_dual_mode and not _retried:
+            self.ensure_single_position_mode()
+
         url_path = f"/api/v4/futures/usdt/positions/{contract}"
         full_url = f"{BASE_URL}/futures/usdt/positions/{contract}"
         
@@ -137,6 +226,15 @@ class GateClient:
                 pass
         
         if resp.status_code == 404:
+            return None
+
+        if resp.status_code == 400 and not _retried:
+            handled, val = self._handle_position_400(
+                resp, contract, lambda: self.get_positions(contract, _retried=True)
+            )
+            if handled:
+                return val
+        elif resp.status_code == 400 and _retried:
             return None
         
         resp.raise_for_status()
@@ -221,6 +319,8 @@ class GateClient:
                 return 0.0
 
         def _parse_entry(entry: dict) -> dict:
+            if isinstance(entry, dict) and "in_dual_mode" in entry:
+                self._in_dual_mode = bool(entry.get("in_dual_mode"))
             cross_margin_balance = _safe_float(entry.get('cross_margin_balance', 0))
             cross_available = _safe_float(entry.get('cross_available', 0))
             cross_initial_margin = _safe_float(entry.get('cross_initial_margin', 0))
@@ -788,10 +888,13 @@ class GateClient:
         
         return resp.json()
 
-    def get_position_detail(self, contract: str) -> Optional[dict]:
+    def get_position_detail(self, contract: str, _retried: bool = False) -> Optional[dict]:
         """
         获取合约的持仓/配置详情（即使无持仓也能返回配置信息，包含 pos_margin_mode, leverage 等）
         """
+        if self._in_dual_mode and not _retried:
+            self.ensure_single_position_mode()
+
         url_path = f"/api/v4/futures/usdt/positions/{contract}"
         full_url = f"{BASE_URL}/futures/usdt/positions/{contract}"
         
@@ -804,6 +907,15 @@ class GateClient:
                 pass
         
         if resp.status_code == 404:
+            return None
+
+        if resp.status_code == 400 and not _retried:
+            handled, val = self._handle_position_400(
+                resp, contract, lambda: self.get_position_detail(contract, _retried=True)
+            )
+            if handled:
+                return val
+        elif resp.status_code == 400 and _retried:
             return None
         
         resp.raise_for_status()
