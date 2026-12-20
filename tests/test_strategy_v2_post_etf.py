@@ -278,10 +278,10 @@ def test_n2_negative_funding_entry_48h_timestop_and_24h_cooldown(monkeypatch):
     # Sub-account position state must be isolated in position_state_sub_btc_usdt.json
     assert os.path.exists("position_state_sub_btc_usdt.json")
     assert not os.path.exists("position_state_btc_usdt.json")
-    # Verify local margin cap safety: notional / 10x <= 30% of 300U = 90U (i.e. notional <= 900U)
+    # Verify Sub-Account local margin cap safety (default 50% of 300U = 150U margin -> 1500U notional)
     strat_details = exec_res["trade_details"]["strategy_details"]
     notional = strat_details["qty"] * strat_details["entry"] * config.get_face_value("BTC_USDT")
-    assert notional <= 300.0 * 0.30 * 10.0 + 1e-6
+    assert notional <= 300.0 * 0.50 * 10.0 + 1e-6
 
     # Simulate holding >= 48 hours -> triggers 48h time stop
     later_dt = decision_dt + timedelta(hours=48, minutes=5)

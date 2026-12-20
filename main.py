@@ -33,12 +33,16 @@ from config import (
 )
 from execution_flow import ExecutionFlow
 from gate_client import GateClient
+from position_state import clear_all_position_state
 from strategy_v2_post_etf import (
     DualPodContext,
     PodN1CarryXSecStrategy,
     PodN2SafeFundStrategy,
+    load_v2_pod_state,
+    save_v2_pod_state,
 )
 from telegram_notifier import send_telegram_message
+from trading_executor import TradeExecutor
 
 NOTIFY_ACTIONS = {
     "open_long",
@@ -133,6 +137,46 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
         target_basket = [env_symbol]
     else:
         target_basket = list(V2_N1_BASKET)
+
+    flatten_once = os.environ.get("FLATTEN_LEGACY_ONCE", "false").strip().lower() == "true"
+    if flatten_once:
+        print("🧹 [A1 收尾清仓模式] 正在检查并主动平掉主账号遗留仓位及全部挂单...")
+        for contract in target_basket:
+            pos = main_client.get_positions(contract)
+            if pos is not None and abs(int(pos.get("size", 0))) > 0:
+                qty = abs(int(pos["size"]))
+                direction = "long" if int(pos["size"]) > 0 else "short"
+                unr_pnl = float(pos.get("unrealised_pnl", 0.0))
+                executor = TradeExecutor(main_client, contract)
+                close_res = executor.close_position(
+                    direction=direction,
+                    qty=qty,
+                    pnl=unr_pnl,
+                    reason="a1_legacy_settlement",
+                )
+                st = load_v2_pod_state("n1", contract)
+                st["was_in_position"] = False
+                st["position_side"] = None
+                st["stop_loss"] = 0.0
+                st["tp_price"] = 0.0
+                save_v2_pod_state("n1", contract, st)
+                clear_all_position_state(contract)
+                msg = (
+                    f"🧹 [A1收尾主动平仓] 主账号 {contract} {direction.upper()} {qty}张 已平仓清零\n"
+                    f"平仓前浮盈亏: {unr_pnl:+.2f}U | 执行结果: {close_res.get('message', '')}"
+                )
+                print(msg)
+                send_telegram_message(msg)
+            else:
+                # Also ensure no stray open orders remain on flat contracts
+                if bool(ENABLE_AUTO_TRADING):
+                    try:
+                        main_client.cancel_orders(contract=contract)
+                        main_client.cancel_price_orders(contract=contract)
+                    except Exception:
+                        pass
+                print(f"✅ [A1收尾检查] 主账号 {contract} 当前无持仓")
+        return
 
     for contract in target_basket:
         # 1. Execute Pod 1 (Main Account: N1_CarryXSec)

@@ -557,6 +557,8 @@ def compute_pod_order_qty(
     face_value: float,
     tick_size: float,
     peak_combined_equity: float = 0.0,
+    max_single_margin_ratio: Optional[float] = None,
+    max_total_margin_ratio: Optional[float] = None,
 ) -> Tuple[int, float, str]:
     """
     Calculate position contract quantity with:
@@ -579,8 +581,16 @@ def compute_pod_order_qty(
         if dd_ratio > 0.03:
             risk_u *= max(0.20, 1.0 - dd_ratio * 1.5)
 
-    max_single_ratio = float(os.environ.get("MAX_SINGLE_MARGIN_RATIO", str(config.MAX_SINGLE_MARGIN_RATIO)))
-    max_total_ratio = float(os.environ.get("MAX_TOTAL_MARGIN_RATIO", str(config.MAX_TOTAL_MARGIN_RATIO)))
+    max_single_ratio = (
+        float(max_single_margin_ratio)
+        if max_single_margin_ratio is not None
+        else float(os.environ.get("MAX_SINGLE_MARGIN_RATIO", str(config.MAX_SINGLE_MARGIN_RATIO)))
+    )
+    max_total_ratio = (
+        float(max_total_margin_ratio)
+        if max_total_margin_ratio is not None
+        else float(os.environ.get("MAX_TOTAL_MARGIN_RATIO", str(config.MAX_TOTAL_MARGIN_RATIO)))
+    )
     leverage = float(config.LEVERAGE or 10)
 
     rem_margin = max(0.0, pod_local_equity * max_total_ratio - pod_local_used_margin)
@@ -1224,6 +1234,12 @@ class PodN2SafeFundStrategy:
             init_sl = _round_to_tick(curr_p + d_sl, tick)
             tp_price = _round_to_tick(curr_p - self.TP_RATIO * abs(init_sl - curr_p), tick)
 
+        sub_single_cap = float(
+            os.environ.get("V2_SUB_MAX_SINGLE_MARGIN_RATIO", str(config.V2_SUB_MAX_SINGLE_MARGIN_RATIO))
+        )
+        sub_total_cap = float(
+            os.environ.get("V2_SUB_MAX_TOTAL_MARGIN_RATIO", str(config.V2_SUB_MAX_TOTAL_MARGIN_RATIO))
+        )
         qty, risk_u, size_msg = compute_pod_order_qty(
             sizing_equity=self.ctx.sizing_equity,
             pod_local_equity=self.ctx.sub_equity,
@@ -1234,6 +1250,8 @@ class PodN2SafeFundStrategy:
             face_value=snap.face_value,
             tick_size=tick,
             peak_combined_equity=float(state.get("peak_combined_equity", 0.0)),
+            max_single_margin_ratio=sub_single_cap,
+            max_total_margin_ratio=sub_total_cap,
         )
         if qty <= 0:
             save_v2_pod_state(self.POD_TAG, self.contract, state)

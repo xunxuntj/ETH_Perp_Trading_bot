@@ -46,8 +46,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           
-          # 报告参数传递
+          # 报告参数传递 (支持从 GitHub Variables 动态读取统计起点 REPORT_START_TIME)
           REPORT_DAYS: ${{ github.event.inputs.days }}
+          REPORT_START_TIME: ${{ secrets.REPORT_START_TIME || vars.REPORT_START_TIME || '2026-07-29 11:00' }}
           
           # 风险管理配置 (同步实盘风控水位)
           RISK_MODE: ${{ secrets.RISK_MODE || vars.RISK_MODE || 'fixed' }}

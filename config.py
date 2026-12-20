@@ -82,12 +82,15 @@ V2_N2_WEIGHTS = {
     "SOL_USDT": 0.30,
 }
 # 基准组合风险预算 (Scale=1.0x: N1=6.5% 均分5币=1.30%/币, N2=2.5% 按40/30/30拆分)
-# 默认 V2_RISK_SCALE=1.15 对应 N1≈7.475%, N2≈2.875% (对齐旗舰通道 CH4 风险收益甜点区)
+# V2_RISK_SCALE=2.0 对应 2.0x 凯利收益上限档 (N1=13.0%, N2=5.0%, Post-ETF 回测年化 +81.5% / MaxDD -26.1%)
 V2_N1_BASE_RISK_PCT = float(os.environ.get("V2_N1_BASE_RISK_PCT", "0.065"))
 V2_N2_BASE_RISK_PCT = float(os.environ.get("V2_N2_BASE_RISK_PCT", "0.025"))
-V2_RISK_SCALE = float(os.environ.get("V2_RISK_SCALE", "1.15"))
-# 主+子账户合并总权益永久熔断线 (USDT)
-GLOBAL_CIRCUIT_BREAKER_EQUITY = float(os.environ.get("GLOBAL_CIRCUIT_BREAKER_EQUITY", "1000"))
+V2_RISK_SCALE = float(os.environ.get("V2_RISK_SCALE", "2.0"))
+# 子账号独立保证金防呆上限 (适配 300U 子账号承载 2.0x 凯利档 N2 仓位不被过早截断，同时严控单账号风险)
+V2_SUB_MAX_SINGLE_MARGIN_RATIO = float(os.environ.get("V2_SUB_MAX_SINGLE_MARGIN_RATIO", "0.50"))
+V2_SUB_MAX_TOTAL_MARGIN_RATIO = float(os.environ.get("V2_SUB_MAX_TOTAL_MARGIN_RATIO", "0.75"))
+# 主+子账户合并总权益永久熔断线 (USDT): 适配 2.0x 凯利上限档 -26.1% 历史回撤包络，默认 880U
+GLOBAL_CIRCUIT_BREAKER_EQUITY = float(os.environ.get("GLOBAL_CIRCUIT_BREAKER_EQUITY", "880"))
 # 日线截面调仓信号有效时间窗 (秒): 默认 00:00 UTC 收盘后 3 小时内有效，避免盘中启动追滞后信号
 V2_MAX_1D_SIGNAL_AGE_SEC = int(os.environ.get("V2_MAX_1D_SIGNAL_AGE_SEC", "10800"))
 

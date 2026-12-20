@@ -6,6 +6,11 @@ on:
   repository_dispatch:
     types: [trading-check]
   workflow_dispatch:  # 手动触发
+    inputs:
+      flatten_legacy:
+        description: '一次性主动平仓主账号遗留持仓并清理挂单 (true/false)'
+        required: false
+        default: 'false'
 
 env:
   TZ: UTC
@@ -86,8 +91,12 @@ jobs:
           
           # 策略架构模式切换 (v2_post_etf 双账户双引擎 | v1_supertrend 秒级热备回退)
           STRATEGY_MODE: ${{ secrets.STRATEGY_MODE || vars.STRATEGY_MODE || 'v2_post_etf' }}
-          V2_RISK_SCALE: ${{ secrets.V2_RISK_SCALE || vars.V2_RISK_SCALE || '1.15' }}
-          GLOBAL_CIRCUIT_BREAKER_EQUITY: ${{ secrets.GLOBAL_CIRCUIT_BREAKER_EQUITY || vars.GLOBAL_CIRCUIT_BREAKER_EQUITY || '1000' }}
+          V2_RISK_SCALE: ${{ secrets.V2_RISK_SCALE || vars.V2_RISK_SCALE || '2.0' }}
+          V2_SUB_MAX_SINGLE_MARGIN_RATIO: ${{ secrets.V2_SUB_MAX_SINGLE_MARGIN_RATIO || vars.V2_SUB_MAX_SINGLE_MARGIN_RATIO || '0.50' }}
+          V2_SUB_MAX_TOTAL_MARGIN_RATIO: ${{ secrets.V2_SUB_MAX_TOTAL_MARGIN_RATIO || vars.V2_SUB_MAX_TOTAL_MARGIN_RATIO || '0.75' }}
+          GLOBAL_CIRCUIT_BREAKER_EQUITY: ${{ secrets.GLOBAL_CIRCUIT_BREAKER_EQUITY || vars.GLOBAL_CIRCUIT_BREAKER_EQUITY || '880' }}
+          REPORT_START_TIME: ${{ secrets.REPORT_START_TIME || vars.REPORT_START_TIME || '2026-07-29 11:00' }}
+          FLATTEN_LEGACY_ONCE: ${{ github.event.inputs.flatten_legacy || 'false' }}
           
           # 交易对配置
           SYMBOL: ${{ matrix.symbol }}
