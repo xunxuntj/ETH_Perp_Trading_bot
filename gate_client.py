@@ -286,6 +286,48 @@ class GateClient:
                 'mark_price': float(data[0]['mark_price'])
             }
         return {'last': 0, 'mark_price': 0}
+
+    def get_funding_rates(self, contract: str, limit: int = 10) -> list:
+        """
+        Fetch historical 8h settled funding rates for a USDT perpetual contract.
+        Returns a list of dicts [{'t': int_unix_ts, 'r': float_rate}, ...] sorted ascending by 't'.
+        """
+        url = f"{BASE_URL}/futures/usdt/funding_rate"
+        params = {"contract": contract, "limit": limit}
+        resp = self.session.get(url, params=params, timeout=self.timeout)
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, list):
+            return []
+        parsed = []
+        for item in data:
+            try:
+                ts = (int(item["t"]) // 28800) * 28800
+                rate = float(item["r"])
+                parsed.append({"t": ts, "r": rate})
+            except (KeyError, ValueError, TypeError):
+                continue
+        parsed.sort(key=lambda x: x["t"])
+        return parsed
+
+    def get_prior_24h_funding(self, contract: str, before_ts: Optional[int] = None) -> float:
+        """
+        Sum the 3 most recent settled 8h funding rates strictly prior to before_ts (or <= now if before_ts is None).
+        Matches backtest sig_funding_24h definition without lookahead.
+        """
+        rates = self.get_funding_rates(contract, limit=12)
+        if not rates:
+            return 0.0003
+        if before_ts is not None:
+            eligible = [item["r"] for item in rates if item["t"] < int(before_ts)]
+        else:
+            now_ts = int(time.time())
+            eligible = [item["r"] for item in rates if item["t"] <= now_ts]
+        if len(eligible) >= 3:
+            return float(sum(eligible[-3:]))
+        elif eligible:
+            return float(sum(eligible))
+        return 0.0003
     
     def get_position_closes(self, contract: str, limit: int = 10) -> list:
         """
@@ -830,6 +872,8 @@ class GateClient:
                 tick_size = 0.1
             elif "DOGE" in c_upper:
                 tick_size = 0.00005
+            elif "LINK" in c_upper:
+                tick_size = 0.001
             else:
                 tick_size = 0.01
                 

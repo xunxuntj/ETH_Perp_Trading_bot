@@ -18,10 +18,17 @@ from position_state import update_position_state
 class ExecutionFlow:
     """完整的交易执行流程控制器"""
     
-    def __init__(self, client: GateClient, contract: str = "SOL_USDT"):
+    def __init__(
+        self,
+        client: GateClient,
+        contract: str = "SOL_USDT",
+        strategy: Optional[Any] = None,
+        state_contract: Optional[str] = None,
+    ):
         self.client = client
         self.contract = contract
-        self.strategy = TradingStrategy(client, contract)
+        self.state_contract = state_contract or contract
+        self.strategy = strategy if strategy is not None else TradingStrategy(client, contract)
         self.executor = TradeExecutor(client, contract)
         self.verbose = os.getenv("VERBOSE", "false").lower() == "true"
     
@@ -216,7 +223,7 @@ class ExecutionFlow:
                 entry_price=entry,
                 current_time=time.time(),
                 initial_30m_st=stop_loss,
-                contract=self.contract
+                contract=self.state_contract
             )
 
         
@@ -259,7 +266,7 @@ class ExecutionFlow:
                 entry_price=entry,
                 current_time=time.time(),
                 initial_30m_st=stop_loss,
-                contract=self.contract
+                contract=self.state_contract
             )
 
         
@@ -363,11 +370,14 @@ class ExecutionFlow:
                 "message": close_exec["message"] + "\n\n" + warn_msg + "\n\n" + strategy_result.message
             }
 
-        # 计算反手限价止盈价并透传
-        from config import get_tp_ratio
-        tp_ratio = get_tp_ratio(self.contract)
-        sl_dist = abs(current_price - float(reverse_stop))
-        reverse_tp = (current_price + tp_ratio * sl_dist) if reverse_direction == "long" else (current_price - tp_ratio * sl_dist)
+        # 计算反手限价止盈价并透传 (支持策略显式指定 reverse_tp_price，如 0.0 表示无固定止盈)
+        if "reverse_tp_price" in details and details["reverse_tp_price"] is not None:
+            reverse_tp = float(details["reverse_tp_price"])
+        else:
+            from config import get_tp_ratio
+            tp_ratio = get_tp_ratio(self.contract)
+            sl_dist = abs(current_price - float(reverse_stop))
+            reverse_tp = (current_price + tp_ratio * sl_dist) if reverse_direction == "long" else (current_price - tp_ratio * sl_dist)
         
         # 第2步：反手开仓
         if reverse_direction == "long":
@@ -383,7 +393,7 @@ class ExecutionFlow:
                 entry_price=current_price,
                 current_time=time.time(),
                 initial_30m_st=float(reverse_stop),
-                contract=self.contract
+                contract=self.state_contract
             )
             combined_msg = close_exec["message"] + "\n\n" + reverse_exec["message"]
         else:

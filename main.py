@@ -1,106 +1,201 @@
 #!/usr/bin/env python3
 """
-Post-ETF V1 Classic Multi-Asset Quantitative Trading Script.
-Executes signal analysis, risk management, and order execution across:
-  - BTC_USDT (45% weight)
-  - ETH_USDT (10% weight)
-  - SOL_USDT (35% weight)
-  - DOGE_USDT (10% weight)
+Post-ETF Multi-Asset Quantitative Trading Executor (Supports V1 Classic & V2 Dual-Pod).
 
-Usage:
-  python main.py
-
-Environment Variables:
-  GATE_API_KEY        - Gate.io API Key
-  GATE_API_SECRET     - Gate.io API Secret
-  TELEGRAM_BOT_TOKEN  - Telegram Bot Token
-  TELEGRAM_CHAT_ID    - Telegram Chat ID
-  ENABLE_AUTO_TRADING - Enable Live Trading (true/false, default: false)
+Modes (controlled via STRATEGY_MODE env var):
+  - v2_post_etf (Production Active):
+      * Pod 1 (Main Account): N1_CarryXSec across [BTC, ETH, SOL, DOGE, LINK] (20% each)
+      * Pod 2 (Sub-Account xunxuntj1): N2_SafeFund across [BTC (40%), ETH (30%), SOL (30%)]
+  - v1_supertrend (Instant Hot-Standby Fallback):
+      * Classic V1 30m/1H SuperTrend across [BTC (45%), SOL (35%), ETH (10%), DOGE (10%)]
 """
 
+import json
 import os
 import sys
-import json
 from datetime import datetime, timezone
 
-from config import GATE_API_KEY, GATE_API_SECRET, PORTFOLIO_BASKET, PORTFOLIO_WEIGHTS, ENABLE_AUTO_TRADING, SIGNAL_NOTIFY_MODE
-from gate_client import GateClient
+from config import (
+    ENABLE_AUTO_TRADING,
+    GATE_API_KEY,
+    GATE_API_SECRET,
+    GATE_SUB_API_KEY,
+    GATE_SUB_API_SECRET,
+    GLOBAL_CIRCUIT_BREAKER_EQUITY,
+    PORTFOLIO_BASKET,
+    PORTFOLIO_WEIGHTS,
+    SIGNAL_NOTIFY_MODE,
+    STRATEGY_MODE,
+    V2_N1_BASKET,
+    V2_N2_BASKET,
+    V2_N2_WEIGHTS,
+    V2_RISK_SCALE,
+)
 from execution_flow import ExecutionFlow
+from gate_client import GateClient
+from strategy_v2_post_etf import (
+    DualPodContext,
+    PodN1CarryXSecStrategy,
+    PodN2SafeFundStrategy,
+)
 from telegram_notifier import send_telegram_message
+
+NOTIFY_ACTIONS = {
+    "open_long",
+    "open_short",
+    "close",
+    "close_and_reverse_long",
+    "close_and_reverse_short",
+    "reverse_to_long",
+    "reverse_to_short",
+    "stop_updated",
+    "enter_locked",
+    "switch_1h",
+    "circuit_breaker",
+    "cooldown",
+}
+
+
+def _print_and_notify_result(tag: str, result: dict) -> None:
+    strategy_action = result.get("strategy_action")
+    trade_executed = result.get("trade_executed")
+    message = result.get("message", "")
+
+    print(f"📋 [{tag}] 策略动作: {strategy_action}")
+    if trade_executed:
+        print("✅ 交易已在 Gate.io 执行")
+    else:
+        print("⚠️ 未产生新交易操作")
+
+    print(f"\n{message}")
+
+    trade_details = result.get("trade_details", {})
+    if trade_details:
+        print(f"\n📊 详情: {json.dumps(trade_details, indent=2, ensure_ascii=False)}")
+
+    notify_mode = os.environ.get("SIGNAL_NOTIFY_MODE", SIGNAL_NOTIFY_MODE).strip().lower()
+    should_notify = (notify_mode == "all") or (
+        notify_mode == "operation" and strategy_action in NOTIFY_ACTIONS
+    )
+    if should_notify:
+        send_telegram_message(f"[{tag}] {message}")
+
+
+def _run_v1_classic(main_client: GateClient, env_symbol: str) -> None:
+    print("=" * 65)
+    print("🚀 V1 POST-ETF MULTI-ASSET PORTFOLIO EXECUTOR (FALLBACK MODE)")
+    print(f"📦 Active Basket: {', '.join(PORTFOLIO_BASKET)}")
+    print("=" * 65)
+
+    if env_symbol:
+        if env_symbol not in PORTFOLIO_BASKET:
+            print(f"⏭️ V1 模式跳过非 V1 标的: {env_symbol}")
+            return
+        target_basket = [env_symbol]
+    else:
+        target_basket = PORTFOLIO_BASKET
+
+    for contract in target_basket:
+        print("\n" + "-" * 50)
+        print(f"🔍 [V1 CONTRACT: {contract}] (Weight: {PORTFOLIO_WEIGHTS.get(contract, 0.25)*100:.0f}%)")
+        print("-" * 50)
+        flow = ExecutionFlow(main_client, contract)
+        result = flow.execute_strategy_and_trade()
+        _print_and_notify_result(contract, result)
+
+
+def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
+    sub_key = os.environ.get("GATE_SUB_API_KEY", GATE_SUB_API_KEY).strip()
+    sub_secret = os.environ.get("GATE_SUB_API_SECRET", GATE_SUB_API_SECRET).strip()
+    sub_client = GateClient(sub_key, sub_secret) if (sub_key and sub_secret) else None
+
+    risk_scale = float(os.environ.get("V2_RISK_SCALE", str(V2_RISK_SCALE)))
+    global_cb = float(os.environ.get("GLOBAL_CIRCUIT_BREAKER_EQUITY", str(GLOBAL_CIRCUIT_BREAKER_EQUITY)))
+
+    print("=" * 70)
+    print("🚀 V2 POST-ETF DUAL-POD PORTFOLIO EXECUTOR (PURE NON-A1 ARCHITECTURE)")
+    print(f"📦 Pod 1 (Main - N1_CarryXSec): {', '.join(V2_N1_BASKET)}")
+    print(f"📦 Pod 2 (Sub  - N2_SafeFund) : {', '.join(V2_N2_BASKET)}")
+    print(f"⚖️ Risk Scale: {risk_scale:.2f}x | Global Circuit Breaker: {global_cb:.2f} USDT")
+    print("=" * 70)
+
+    ctx = DualPodContext(main_client=main_client, sub_client=sub_client)
+    print(
+        f"💰 Account Telemetry: Main={ctx.main_equity:.2f}U (IM={ctx.main_used_margin:.2f}U) | "
+        f"Sub={ctx.sub_equity:.2f}U (IM={ctx.sub_used_margin:.2f}U, Active={ctx.sub_funded}) | "
+        f"Combined={ctx.combined_equity:.2f}U"
+    )
+
+    if env_symbol:
+        if env_symbol not in V2_N1_BASKET:
+            print(f"⚠️ 未知 V2 标的 {env_symbol}，不在 V2_N1_BASKET 中，跳过")
+            return
+        target_basket = [env_symbol]
+    else:
+        target_basket = list(V2_N1_BASKET)
+
+    for contract in target_basket:
+        # 1. Execute Pod 1 (Main Account: N1_CarryXSec)
+        print("\n" + "-" * 58)
+        print(f"🧭 [POD 1 | MAIN ACCOUNT | N1_CarryXSec] {contract} (Weight: 20%)")
+        print("-" * 58)
+        n1_strategy = PodN1CarryXSecStrategy(main_client, contract, ctx)
+        n1_flow = ExecutionFlow(
+            main_client,
+            contract,
+            strategy=n1_strategy,
+            state_contract=contract,
+        )
+        n1_result = n1_flow.execute_strategy_and_trade()
+        _print_and_notify_result(f"Pod1-主账号 {contract}", n1_result)
+
+        # 2. Execute Pod 2 (Sub-Account: N2_SafeFund) on Majors (BTC / ETH / SOL)
+        if contract in V2_N2_BASKET:
+            w_pct = V2_N2_WEIGHTS.get(contract, 0.30) * 100.0
+            print("\n" + "-" * 58)
+            print(f"⚡ [POD 2 | SUB ACCOUNT xunxuntj1 | N2_SafeFund] {contract} (Weight: {w_pct:.0f}%)")
+            print("-" * 58)
+            if sub_client is None:
+                print("⚠️ 未检测到 GATE_SUB_API_KEY / GATE_SUB_API_SECRET，跳过 Pod 2 巡检")
+            else:
+                n2_strategy = PodN2SafeFundStrategy(sub_client, contract, ctx)
+                n2_flow = ExecutionFlow(
+                    sub_client,
+                    contract,
+                    strategy=n2_strategy,
+                    state_contract=f"sub_{contract}",
+                )
+                n2_result = n2_flow.execute_strategy_and_trade()
+                _print_and_notify_result(f"Pod2-子账号 {contract}", n2_result)
 
 
 def main():
-    # 检查 API 配置
-    if not GATE_API_KEY or not GATE_API_SECRET:
+    main_key = os.environ.get("GATE_API_KEY", GATE_API_KEY).strip()
+    main_secret = os.environ.get("GATE_API_SECRET", GATE_API_SECRET).strip()
+    if not main_key or not main_secret:
         print("❌ 请设置 GATE_API_KEY 和 GATE_API_SECRET 环境变量")
         sys.exit(1)
-    
+
     now = datetime.now(timezone.utc)
     print(f"🕐 {now.strftime('%Y-%m-%d %H:%M:%S UTC')}")
-    print("=" * 65)
-    print(f"🚀 V1 POST-ETF MULTI-ASSET PORTFOLIO EXECUTOR")
-    print(f"📦 Active Basket: {', '.join(PORTFOLIO_BASKET)}")
-    print("=" * 65)
-    
-    # 显示模式
-    mode = "✅ 自动交易模式 (Live Trading)" if ENABLE_AUTO_TRADING else "⚠️ 模拟/信号模式 (Signal Only)"
-    print(f"🔧 {mode}\n")
-    
+    mode_label = "✅ 自动交易模式 (Live Trading)" if ENABLE_AUTO_TRADING else "⚠️ 模拟/信号模式 (Signal Only)"
+    print(f"🔧 {mode_label}\n")
+
+    strategy_mode = os.environ.get("STRATEGY_MODE", STRATEGY_MODE).strip().lower()
+    env_symbol = os.environ.get("SYMBOL", "").strip().upper()
+
     try:
-        # 初始化 Gate.io 客户端
-        client = GateClient(GATE_API_KEY, GATE_API_SECRET)
-        
-        # 支持通过 SYMBOL 环境变量指定单一合约（对应 GitHub Actions Matrix 调度）
-        env_symbol = os.environ.get("SYMBOL", "").strip().upper()
-        if env_symbol and env_symbol in PORTFOLIO_BASKET:
-            target_basket = [env_symbol]
+        main_client = GateClient(main_key, main_secret)
+        if strategy_mode == "v2_post_etf":
+            _run_v2_dual_pod(main_client, env_symbol)
         else:
-            target_basket = PORTFOLIO_BASKET
+            _run_v1_classic(main_client, env_symbol)
 
-        # 遍历目标合约进行策略计算与交易执行
-        for contract in target_basket:
-            print(f"\n" + "-" * 50)
-            print(f"🔍 [CONTRACT: {contract}] (Weight: {PORTFOLIO_WEIGHTS.get(contract, 0.25)*100:.0f}%)")
-            print("-" * 50)
-
-
-            flow = ExecutionFlow(client, contract)
-            result = flow.execute_strategy_and_trade()
-            
-            strategy_action = result.get("strategy_action")
-            trade_executed = result.get("trade_executed")
-            message = result.get("message", "")
-            
-            print(f"📋 策略动作: {strategy_action}")
-            if trade_executed:
-                print(f"✅ 交易已在 Gate.io 执行")
-            else:
-                print(f"⚠️ 未产生新交易操作")
-            
-            print(f"\n{message}")
-            
-            trade_details = result.get("trade_details", {})
-            if trade_details:
-                print(f"\n📊 详情: {json.dumps(trade_details, indent=2, ensure_ascii=False)}")
-            
-            notify_actions = [
-                "open_long", "open_short", "close", "close_and_reverse_long",
-                "close_and_reverse_short", "reverse_to_long", "reverse_to_short",
-                "stop_updated", "enter_locked", "switch_1h", "circuit_breaker", "cooldown"
-            ]
-            
-            should_notify = (SIGNAL_NOTIFY_MODE == "all") or (SIGNAL_NOTIFY_MODE == "operation" and strategy_action in notify_actions)
-            
-            if should_notify:
-                formatted_message = f"[{contract}] {message}"
-                send_telegram_message(formatted_message)
-        
         print("\n" + "=" * 65)
-        print("✅ 全多资产组合周期巡检完成！")
+        print(f"✅ 全多资产组合周期巡检完成！(Mode: {strategy_mode})")
         print("=" * 65)
-        
-    except Exception as e:
-        error_msg = f"❌ V1 组合执行脚本异常: {str(e)}"
+    except Exception as exc:
+        error_msg = f"❌ 组合执行脚本异常 ({strategy_mode}): {str(exc)}"
         print(error_msg)
         import traceback
         traceback.print_exc()

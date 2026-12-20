@@ -35,9 +35,12 @@ jobs:
 
       - name: Run evaluation report generator
         env:
-          # API 凭证 (必需)
+          # API 凭证 (主账号必需 + 子账号可选聚合)
           GATE_API_KEY: ${{ secrets.GATE_API_KEY }}
           GATE_API_SECRET: ${{ secrets.GATE_API_SECRET }}
+          GATE_SUB_API_KEY: ${{ secrets.GATE_SUB_API_KEY }}
+          GATE_SUB_API_SECRET: ${{ secrets.GATE_SUB_API_SECRET }}
+          STRATEGY_MODE: ${{ secrets.STRATEGY_MODE || vars.STRATEGY_MODE || 'v2_post_etf' }}
           
           # Telegram 凭证 (必需)
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -8,6 +8,9 @@ import os
 # ============ Gate.io API ============
 GATE_API_KEY = os.environ.get("GATE_API_KEY", "")
 GATE_API_SECRET = os.environ.get("GATE_API_SECRET", "")
+# Sub-account API credentials for V2 Pod 2 (N2_SafeFund)
+GATE_SUB_API_KEY = os.environ.get("GATE_SUB_API_KEY", "")
+GATE_SUB_API_SECRET = os.environ.get("GATE_SUB_API_SECRET", "")
 
 # ============ 交易对配置 ============
 import sys
@@ -27,6 +30,8 @@ def _get_default_face_value(contract: str) -> float:
         return 1.0
     elif "DOGE" in c_upper:
         return 10.0
+    elif "LINK" in c_upper:
+        return 1.0
     return 0.01
 
 def get_face_value(contract: str) -> float:
@@ -42,6 +47,8 @@ def get_default_tick_size(contract: str) -> float:
         return 0.1
     elif "DOGE" in c_upper:
         return 0.00005
+    elif "LINK" in c_upper:
+        return 0.001
     return 0.01
 
 _default_fv = _get_default_face_value(CONTRACT)
@@ -62,6 +69,27 @@ def get_portfolio_weight(contract: str) -> float:
     if not APPLY_PORTFOLIO_WEIGHTS or not contract:
         return 1.0
     return float(PORTFOLIO_WEIGHTS.get(contract.upper(), 1.0))
+
+
+# ============ V2 Post-ETF Dual-Pod 策略配置 (纯非A1双账户架构) ============
+# STRATEGY_MODE: "v1_supertrend" (默认兼容V1与历史单测) | "v2_post_etf" (主账号N1 + 子账号N2双引擎)
+STRATEGY_MODE = os.environ.get("STRATEGY_MODE", "v1_supertrend").strip().lower()
+V2_N1_BASKET = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "DOGE_USDT", "LINK_USDT"]
+V2_N2_BASKET = ["BTC_USDT", "ETH_USDT", "SOL_USDT"]
+V2_N2_WEIGHTS = {
+    "BTC_USDT": 0.40,
+    "ETH_USDT": 0.30,
+    "SOL_USDT": 0.30,
+}
+# 基准组合风险预算 (Scale=1.0x: N1=6.5% 均分5币=1.30%/币, N2=2.5% 按40/30/30拆分)
+# 默认 V2_RISK_SCALE=1.15 对应 N1≈7.475%, N2≈2.875% (对齐旗舰通道 CH4 风险收益甜点区)
+V2_N1_BASE_RISK_PCT = float(os.environ.get("V2_N1_BASE_RISK_PCT", "0.065"))
+V2_N2_BASE_RISK_PCT = float(os.environ.get("V2_N2_BASE_RISK_PCT", "0.025"))
+V2_RISK_SCALE = float(os.environ.get("V2_RISK_SCALE", "1.15"))
+# 主+子账户合并总权益永久熔断线 (USDT)
+GLOBAL_CIRCUIT_BREAKER_EQUITY = float(os.environ.get("GLOBAL_CIRCUIT_BREAKER_EQUITY", "1000"))
+# 日线截面调仓信号有效时间窗 (秒): 默认 00:00 UTC 收盘后 3 小时内有效，避免盘中启动追滞后信号
+V2_MAX_1D_SIGNAL_AGE_SEC = int(os.environ.get("V2_MAX_1D_SIGNAL_AGE_SEC", "10800"))
 
 
 # ============ 指标参数 ============

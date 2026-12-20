@@ -21,10 +21,10 @@ jobs:
     timeout-minutes: 5
     strategy:
       fail-fast: false
-      # 严格串行巡检（按权重优先级 BTC -> ETH -> SOL -> DOGE），彻底消除多币种同时开仓的 IMR/保证金 TOCTOU 竞态
+      # 严格串行巡检（BTC -> ETH -> SOL -> DOGE -> LINK），彻底消除多币种同时开仓的 IMR/保证金 TOCTOU 竞态
       max-parallel: 1
       matrix:
-        symbol: [BTC_USDT, ETH_USDT, SOL_USDT, DOGE_USDT]
+        symbol: [BTC_USDT, ETH_USDT, SOL_USDT, DOGE_USDT, LINK_USDT]
 
     
     steps:
@@ -77,10 +77,17 @@ jobs:
       
       - name: Run trading check
         env:
-          # API 凭证 (必需)
+          # API 凭证 (主账号必需 + 子账号 Pod 2)
           GATE_API_KEY: ${{ secrets.GATE_API_KEY }}
           GATE_API_SECRET: ${{ secrets.GATE_API_SECRET }}
+          GATE_SUB_API_KEY: ${{ secrets.GATE_SUB_API_KEY }}
+          GATE_SUB_API_SECRET: ${{ secrets.GATE_SUB_API_SECRET }}
           ENABLE_AUTO_TRADING: ${{ secrets.ENABLE_AUTO_TRADING || vars.ENABLE_AUTO_TRADING }}
+          
+          # 策略架构模式切换 (v2_post_etf 双账户双引擎 | v1_supertrend 秒级热备回退)
+          STRATEGY_MODE: ${{ secrets.STRATEGY_MODE || vars.STRATEGY_MODE || 'v2_post_etf' }}
+          V2_RISK_SCALE: ${{ secrets.V2_RISK_SCALE || vars.V2_RISK_SCALE || '1.15' }}
+          GLOBAL_CIRCUIT_BREAKER_EQUITY: ${{ secrets.GLOBAL_CIRCUIT_BREAKER_EQUITY || vars.GLOBAL_CIRCUIT_BREAKER_EQUITY || '1000' }}
           
           # 交易对配置
           SYMBOL: ${{ matrix.symbol }}

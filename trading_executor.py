@@ -376,10 +376,13 @@ class TradeExecutor:
         """
         target_lev = leverage if leverage is not None else (LEVERAGE if LEVERAGE is not None else 10)
 
-        # 根据合约精度舍入价格
+        # 根据合约精度舍入价格 (tp_price <= 0 表示显式禁用固定限价止盈，交由动态跟踪止损托管)
         entry_price = self._round_price(entry_price)
         stop_loss = self._round_price(stop_loss)
-        if tp_price is not None:
+        disable_tp = (tp_price is not None and float(tp_price) <= 0)
+        if disable_tp:
+            tp_price = None
+        elif tp_price is not None:
             tp_price = self._round_price(tp_price)
         else:
             sl_dist = abs(entry_price - stop_loss)
@@ -458,9 +461,9 @@ class TradeExecutor:
                     except Exception as cancel_err:
                         self._log("SET_STOP_WARNING", f"⚠️ 新止损单已设置，但清理旧触发单失败: {str(cancel_err)}")
             
-            # 第4步：设置限价止盈单
+            # 第4步：设置限价止盈单 (若显式禁用固定止盈则跳过，绝不下 price=0 市价单)
             tp_order = None
-            if AUTO_SET_STOP_LOSS:
+            if AUTO_SET_STOP_LOSS and not disable_tp and tp_price is not None:
                 if self._is_dry_run():
                     tp_order = {
                         "id": f"sim_tp_{int(time.time())}",
@@ -484,10 +487,11 @@ class TradeExecutor:
                     except Exception as tp_ex:
                         self._log("SET_TP_LIMIT_ERROR", f"❌ 设置限价止盈单异常: {str(tp_ex)}")
 
+            tp_desc = f"限价止盈 @ {tp_price:.2f}" if (not disable_tp and tp_price is not None) else "无固定止盈(动态跟踪)"
             return {
                 "success": True,
                 "order_id": main_order.get("id"),
-                "message": f"🟢 成功开多 {qty}张 @ {entry_price:.2f}，止损 @ {stop_loss:.2f}，限价止盈 @ {tp_price:.2f}",
+                "message": f"🟢 成功开多 {qty}张 @ {entry_price:.2f}，止损 @ {stop_loss:.2f}，{tp_desc}",
                 "details": {
                     "order_id": main_order.get("id"),
                     "qty": qty,
@@ -517,10 +521,13 @@ class TradeExecutor:
         """
         target_lev = leverage if leverage is not None else (LEVERAGE if LEVERAGE is not None else 10)
 
-        # 根据合约精度舍入价格
+        # 根据合约精度舍入价格 (tp_price <= 0 表示显式禁用固定限价止盈，交由动态跟踪止损托管)
         entry_price = self._round_price(entry_price)
         stop_loss = self._round_price(stop_loss)
-        if tp_price is not None:
+        disable_tp = (tp_price is not None and float(tp_price) <= 0)
+        if disable_tp:
+            tp_price = None
+        elif tp_price is not None:
             tp_price = self._round_price(tp_price)
         else:
             sl_dist = abs(entry_price - stop_loss)
@@ -599,9 +606,9 @@ class TradeExecutor:
                     except Exception as cancel_err:
                         self._log("SET_STOP_WARNING", f"⚠️ 新止损单已设置，但清理旧触发单失败: {str(cancel_err)}")
             
-            # 第4步：设置限价止盈单
+            # 第4步：设置限价止盈单 (若显式禁用固定止盈则跳过，绝不下 price=0 市价单)
             tp_order = None
-            if AUTO_SET_STOP_LOSS:
+            if AUTO_SET_STOP_LOSS and not disable_tp and tp_price is not None:
                 if self._is_dry_run():
                     tp_order = {
                         "id": f"sim_tp_{int(time.time())}",
@@ -625,10 +632,11 @@ class TradeExecutor:
                     except Exception as tp_ex:
                         self._log("SET_TP_LIMIT_ERROR", f"❌ 设置限价止盈单异常: {str(tp_ex)}")
 
+            tp_desc = f"限价止盈 @ {tp_price:.2f}" if (not disable_tp and tp_price is not None) else "无固定止盈(动态跟踪)"
             return {
                 "success": True,
                 "order_id": main_order.get("id"),
-                "message": f"🔴 成功开空 {qty}张 @ {entry_price:.2f}，止损 @ {stop_loss:.2f}，限价止盈 @ {tp_price:.2f}",
+                "message": f"🔴 成功开空 {qty}张 @ {entry_price:.2f}，止损 @ {stop_loss:.2f}，{tp_desc}",
                 "details": {
                     "order_id": main_order.get("id"),
                     "qty": qty,

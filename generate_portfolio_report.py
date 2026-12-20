@@ -45,6 +45,8 @@ def get_face_value(contract: str) -> float:
         return 1.0
     elif "DOGE" in c_upper:
         return 10.0
+    elif "LINK" in c_upper:
+        return 1.0
     return 0.01
 
 def get_tick_size(contract: str) -> float:
@@ -60,6 +62,8 @@ def get_tick_size(contract: str) -> float:
         return 0.01
     elif "DOGE" in c_upper:
         return 0.00005
+    elif "LINK" in c_upper:
+        return 0.001
     return 0.01
 
 
@@ -537,14 +541,32 @@ def main():
     print("=" * 60)
     
     client = GateClient(api_key, api_secret)
+    sub_key = os.environ.get("GATE_SUB_API_KEY", "").strip()
+    sub_secret = os.environ.get("GATE_SUB_API_SECRET", "").strip()
+    sub_client = GateClient(sub_key, sub_secret) if (sub_key and sub_secret) else None
 
-    # Query closed positions for all basket symbols
+    strategy_mode = os.environ.get("STRATEGY_MODE", "v2_post_etf").strip().lower()
+    active_basket = list(PORTFOLIO_BASKET)
+    if (strategy_mode == "v2_post_etf" or sub_client is not None) and "LINK_USDT" not in active_basket:
+        active_basket.append("LINK_USDT")
+
+    # Query closed positions for all basket symbols (aggregating Main + Sub account when configured)
     asset_dfs = {}
     asset_stats = {}
     all_empty = True
     
-    for symbol in PORTFOLIO_BASKET:
-        df_sym = fetch_all_position_closes(client, symbol, start_dt, end_dt)
+    for symbol in active_basket:
+        df_main = fetch_all_position_closes(client, symbol, start_dt, end_dt)
+        df_sub = pd.DataFrame()
+        if sub_client is not None and symbol in ("BTC_USDT", "ETH_USDT", "SOL_USDT"):
+            try:
+                df_sub = fetch_all_position_closes(sub_client, symbol, start_dt, end_dt)
+                if not df_sub.empty:
+                    df_sub["text"] = "[Sub-N2] " + df_sub["text"].astype(str)
+            except Exception as sub_err:
+                print(f"⚠️ Sub-account position closes fetch skipped for {symbol}: {sub_err}")
+        frames = [d for d in (df_main, df_sub) if not d.empty]
+        df_sym = pd.concat(frames, ignore_index=True).sort_values("time").reset_index(drop=True) if frames else pd.DataFrame()
         if not df_sym.empty:
             df_sym['symbol'] = symbol
             all_empty = False
@@ -552,10 +574,18 @@ def main():
         
     try:
         acct = client.get_account()
-        current_equity = acct.get('total', 1000.0)
+        current_equity = float(acct.get('total', 1000.0) or 0.0)
+        if sub_client is not None:
+            try:
+                sub_acct = sub_client.get_account()
+                current_equity += float(sub_acct.get('total', 0.0) or 0.0)
+            except Exception as sub_eq_err:
+                print(f"⚠️ Failed to fetch sub-account balance: {sub_eq_err}")
     except Exception as e:
         print(f"⚠️ Failed to fetch current account total balance, fallback to 1000.0 U: {e}")
         current_equity = 1000.0
+
+    PORTFOLIO_BASKET[:] = active_basket
         
     if all_empty:
         print(f"⚠️ No trading data found for any basket symbol in this period.")
