@@ -16,8 +16,9 @@ from datetime import datetime, timezone
 
 from gate_client import GateClient
 from config import (
-    ENABLE_AUTO_TRADING, AUTO_SET_STOP_LOSS, 
+    ENABLE_AUTO_TRADING, AUTO_SET_STOP_LOSS,
     STOP_LOSS_MODE, CLOSE_MODE, LEVERAGE, TP_RATIO,
+    ENTRY_ORDER_TYPE, MAKER_TIMEOUT_SECONDS, MAKER_POLL_INTERVAL, MAKER_FALLBACK_TO_MARKET,
     get_tp_ratio, get_default_tick_size
 )
 
@@ -81,6 +82,193 @@ class TradeExecutor:
             stop_price=stop_loss,
             text=f"stop_loss_{direction}_{int(time.time())}"
         )
+
+    def _compute_filled_qty(self, order: Optional[dict], requested_qty: int) -> int:
+        """Extract executed contract quantity from a Gate.io order dict."""
+        if not isinstance(order, dict):
+            return 0
+        if "left" in order and order.get("left") is not None:
+            try:
+                size_val = abs(int(float(order.get("size", requested_qty))))
+                left_val = abs(int(float(order.get("left", 0))))
+                return max(0, min(requested_qty, size_val - left_val))
+            except Exception:
+                pass
+        if "filled_size" in order and order.get("filled_size") is not None:
+            try:
+                return max(0, min(requested_qty, abs(int(float(order.get("filled_size", 0))))))
+            except Exception:
+                pass
+        status = str(order.get("status", "")).lower()
+        finish_as = str(order.get("finish_as", "")).lower()
+        if status == "finished" and finish_as == "filled":
+            return requested_qty
+        return 0
+
+    def _get_maker_price(self, direction: str, fallback_price: float) -> float:
+        """Resolve best Post-Only Maker limit price (best bid for long, best ask for short)."""
+        book_top = None
+        if hasattr(self.client, "get_order_book_top"):
+            try:
+                book_top = self.client.get_order_book_top(self.contract)
+            except Exception:
+                book_top = None
+        if isinstance(book_top, dict):
+            key = "bid" if direction == "long" else "ask"
+            top_price = float(book_top.get(key) or 0.0)
+            if top_price > 0:
+                return self._round_price(top_price)
+        return self._round_price(fallback_price)
+
+    def _place_entry_order(self, direction: str, qty: int, entry_price: float) -> Dict[str, Any]:
+        """
+        Execute an opening order supporting Post-Only Maker limit with bounded timeout,
+        cancel-on-timeout, partial-fill accounting, and optional market fallback.
+
+        Returns:
+            {
+                "success": bool,
+                "order": dict or None,
+                "filled_qty": int,
+                "entry_mode": str,  # "maker_filled", "maker_partial", "maker_partial_plus_market", "market_fallback", "market", "maker_timeout_unfilled", "dry_run_*"
+                "error": str (optional)
+            }
+        """
+        signed_qty = qty if direction == "long" else -qty
+        order_type = str(os.environ.get("ENTRY_ORDER_TYPE", ENTRY_ORDER_TYPE)).lower()
+        timeout_sec = max(0, int(os.environ.get("MAKER_TIMEOUT_SECONDS", str(MAKER_TIMEOUT_SECONDS))))
+        poll_interval = max(0.1, float(os.environ.get("MAKER_POLL_INTERVAL", str(MAKER_POLL_INTERVAL))))
+        fallback_market = str(os.environ.get("MAKER_FALLBACK_TO_MARKET", str(MAKER_FALLBACK_TO_MARKET))).lower() == "true"
+
+        if self._is_dry_run():
+            mode = "dry_run_maker" if order_type == "maker" else "dry_run_market"
+            sim_price = self._get_maker_price(direction, entry_price) if order_type == "maker" else None
+            main_order = {
+                "id": f"sim_{direction}_{int(time.time())}",
+                "contract": self.contract,
+                "size": signed_qty,
+                "price": sim_price,
+                "status": "closed",
+                "filled_size": qty,
+            }
+            self._log(f"OPEN_{direction.upper()}", f"✅ [模拟] {'Maker限价' if order_type == 'maker' else '市价'}开{'多' if direction == 'long' else '空'} {qty}张 @ {entry_price:.4f}")
+            return {"success": True, "order": main_order, "filled_qty": qty, "entry_mode": mode}
+
+        if order_type != "maker":
+            main_order = self.client.create_order(
+                contract=self.contract,
+                size=signed_qty,
+                price=None,
+                reduce_only=False,
+                text=f"auto_open_{direction}_{int(time.time())}",
+            )
+            self._log(f"OPEN_{direction.upper()}", f"✅ 开{'多' if direction == 'long' else '空'} {qty}张 @ 市价")
+            return {"success": True, "order": main_order, "filled_qty": qty, "entry_mode": "market"}
+
+        # Maker Post-Only limit entry path
+        maker_price = self._get_maker_price(direction, entry_price)
+        filled_qty = 0
+        main_order = None
+        poc_error = None
+
+        try:
+            main_order = self.client.create_order(
+                contract=self.contract,
+                size=signed_qty,
+                price=maker_price,
+                reduce_only=False,
+                text=f"maker_open_{direction}_{int(time.time())}",
+                tif="poc",
+            )
+            self._log(f"OPEN_{direction.upper()}_MAKER", f"⏳ 提交 Post-Only Maker 挂单 {qty}张 @ {maker_price:.4f}")
+        except Exception as e:
+            poc_error = str(e)
+            self._log(f"OPEN_{direction.upper()}_MAKER_REJECT", f"⚠️ Maker Post-Only 提交失败: {poc_error}")
+
+        if main_order is not None:
+            order_id = main_order.get("id")
+            status = str(main_order.get("status", "")).lower()
+            finish_as = str(main_order.get("finish_as", "")).lower()
+
+            if status == "finished":
+                filled_qty = self._compute_filled_qty(main_order, qty)
+                if filled_qty >= qty:
+                    self._log(f"OPEN_{direction.upper()}_MAKER_FILLED", f"✅ Maker 限价立即全成 {qty}张 @ {maker_price:.4f}")
+                    return {"success": True, "order": main_order, "filled_qty": qty, "entry_mode": "maker_filled"}
+                if finish_as in ("poc", "cancelled", "ioc") and filled_qty == 0:
+                    poc_error = f"finish_as={finish_as}"
+            elif order_id and hasattr(self.client, "get_order"):
+                deadline = time.time() + timeout_sec
+                latest_order = main_order
+                while time.time() < deadline:
+                    time.sleep(poll_interval)
+                    polled = None
+                    try:
+                        polled = self.client.get_order(order_id)
+                    except Exception:
+                        polled = None
+                    if not isinstance(polled, dict):
+                        continue
+                    latest_order = polled
+                    p_status = str(polled.get("status", "")).lower()
+                    filled_qty = self._compute_filled_qty(polled, qty)
+                    if filled_qty >= qty or (p_status == "finished" and filled_qty == qty):
+                        self._log(f"OPEN_{direction.upper()}_MAKER_FILLED", f"✅ Maker 限价成交 {qty}张 @ {maker_price:.4f}")
+                        return {"success": True, "order": latest_order, "filled_qty": qty, "entry_mode": "maker_filled"}
+                    if p_status == "finished":
+                        break
+
+                # Cancel any remaining open order on timeout
+                if str(latest_order.get("status", "")).lower() != "finished" and hasattr(self.client, "cancel_order"):
+                    try:
+                        cancelled = self.client.cancel_order(order_id)
+                        if isinstance(cancelled, dict):
+                            latest_order = cancelled
+                        else:
+                            recheck = self.client.get_order(order_id)
+                            if isinstance(recheck, dict):
+                                latest_order = recheck
+                    except Exception as cancel_err:
+                        self._log(f"OPEN_{direction.upper()}_CANCEL_WARN", f"⚠️ 撤单超时挂单提示: {cancel_err}")
+                main_order = latest_order
+                filled_qty = self._compute_filled_qty(latest_order, qty)
+            else:
+                # Minimal mock client without get_order support: treat returned order as filled
+                self._log(f"OPEN_{direction.upper()}_MAKER_FILLED", f"✅ Maker 挂单已提交 {qty}张 @ {maker_price:.4f}")
+                return {"success": True, "order": main_order, "filled_qty": qty, "entry_mode": "maker_filled"}
+
+        remaining = max(0, qty - filled_qty)
+        if remaining == 0 and filled_qty > 0:
+            return {"success": True, "order": main_order, "filled_qty": filled_qty, "entry_mode": "maker_filled"}
+
+        if fallback_market and remaining > 0:
+            rem_signed = remaining if direction == "long" else -remaining
+            reason = poc_error or f"timeout_{timeout_sec}s"
+            self._log(
+                f"OPEN_{direction.upper()}_FALLBACK",
+                f"🔄 Maker 未全成 (已成 {filled_qty}/{qty}, 原因: {reason})，回退市价补齐 {remaining}张"
+            )
+            fb_order = self.client.create_order(
+                contract=self.contract,
+                size=rem_signed,
+                price=None,
+                reduce_only=False,
+                text=f"fb_open_{direction}_{int(time.time())}",
+            )
+            mode = "maker_partial_plus_market" if filled_qty > 0 else "market_fallback"
+            return {"success": True, "order": fb_order, "filled_qty": qty, "entry_mode": mode}
+
+        if filled_qty > 0:
+            self._log(f"OPEN_{direction.upper()}_MAKER_PARTIAL", f"⚠️ Maker 部分成交 {filled_qty}/{qty} 张（未开启市价补齐）")
+            return {"success": True, "order": main_order, "filled_qty": filled_qty, "entry_mode": "maker_partial"}
+
+        return {
+            "success": False,
+            "order": main_order,
+            "filled_qty": 0,
+            "entry_mode": "maker_timeout_unfilled",
+            "error": poc_error or f"maker_timeout_{timeout_sec}s",
+        }
 
     def sync_leverage(self, target_leverage: Optional[int] = None) -> bool:
         """
@@ -234,28 +422,18 @@ class TradeExecutor:
                 except Exception as clean_err:
                     self._log("PRE_OPEN_CLEAN_WARNING", f"⚠️ 开仓前清理遗留挂单提示: {clean_err}")
 
-            # 第2步：下开仓单（市价）
-
-            if self._is_dry_run():
-                main_order = {
-                    "id": f"sim_long_{int(time.time())}",
-                    "contract": self.contract,
-                    "size": qty,
-                    "price": None,
-                    "status": "closed",  # 市价单立即成交
-                    "filled_size": qty
+            # 第2步：下开仓单（支持 Post-Only Maker 限价 + 超时撤单/回退市价）
+            entry_exec = self._place_entry_order("long", qty, entry_price)
+            if not entry_exec["success"]:
+                return {
+                    "success": False,
+                    "order_id": entry_exec["order"].get("id") if isinstance(entry_exec.get("order"), dict) else None,
+                    "message": f"⏸️ 开多 Maker 挂单未成交（{entry_exec.get('error', 'unfilled')}），已取消挂单等待下次信号",
+                    "details": {"error": entry_exec.get("error", "maker_timeout_unfilled"), "entry_mode": entry_exec["entry_mode"], "qty": 0}
                 }
-                self._log("OPEN_LONG", f"✅ [模拟] 开多 {qty}张 @ {entry_price:.2f}")
-            else:
-                # 实际交易：市价下多仓单
-                main_order = self.client.create_order(
-                    contract=self.contract,
-                    size=qty,
-                    price=None,  # 市价
-                    reduce_only=False,
-                    text=f"auto_open_long_{int(time.time())}"
-                )
-                self._log("OPEN_LONG", f"✅ 开多 {qty}张 @ 市价")
+            main_order = entry_exec["order"]
+            qty = entry_exec["filled_qty"]
+            entry_mode = entry_exec["entry_mode"]
             
             # 第3步：设置止损条件单
             stop_order = None
@@ -318,6 +496,7 @@ class TradeExecutor:
                     "tp_price": tp_price,
                     "stop_order_id": stop_order.get("id") if stop_order else None,
                     "tp_order_id": tp_order.get("id") if tp_order else None,
+                    "entry_mode": entry_mode,
                     "dry_run": self._is_dry_run()
                 }
             }
@@ -384,28 +563,18 @@ class TradeExecutor:
                 except Exception as clean_err:
                     self._log("PRE_OPEN_CLEAN_WARNING", f"⚠️ 开仓前清理遗留挂单提示: {clean_err}")
 
-            # 第2步：下开仓单（市价）
-
-            if self._is_dry_run():
-                main_order = {
-                    "id": f"sim_short_{int(time.time())}",
-                    "contract": self.contract,
-                    "size": -qty,
-                    "price": None,
-                    "status": "closed",
-                    "filled_size": qty
+            # 第2步：下开仓单（支持 Post-Only Maker 限价 + 超时撤单/回退市价）
+            entry_exec = self._place_entry_order("short", qty, entry_price)
+            if not entry_exec["success"]:
+                return {
+                    "success": False,
+                    "order_id": entry_exec["order"].get("id") if isinstance(entry_exec.get("order"), dict) else None,
+                    "message": f"⏸️ 开空 Maker 挂单未成交（{entry_exec.get('error', 'unfilled')}），已取消挂单等待下次信号",
+                    "details": {"error": entry_exec.get("error", "maker_timeout_unfilled"), "entry_mode": entry_exec["entry_mode"], "qty": 0}
                 }
-                self._log("OPEN_SHORT", f"✅ [模拟] 开空 {qty}张 @ {entry_price:.2f}")
-            else:
-                # 实际交易：市价下空仓单
-                main_order = self.client.create_order(
-                    contract=self.contract,
-                    size=-qty,  # 负数表示空仓
-                    price=None,  # 市价
-                    reduce_only=False,
-                    text=f"auto_open_short_{int(time.time())}"
-                )
-                self._log("OPEN_SHORT", f"✅ 开空 {qty}张 @ 市价")
+            main_order = entry_exec["order"]
+            qty = entry_exec["filled_qty"]
+            entry_mode = entry_exec["entry_mode"]
             
             # 第3步：设置止损条件单
             stop_order = None
@@ -468,6 +637,7 @@ class TradeExecutor:
                     "tp_price": tp_price,
                     "stop_order_id": stop_order.get("id") if stop_order else None,
                     "tp_order_id": tp_order.get("id") if tp_order else None,
+                    "entry_mode": entry_mode,
                     "dry_run": self._is_dry_run()
                 }
             }

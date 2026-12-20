@@ -110,6 +110,10 @@ jobs:
           AUTO_SET_STOP_LOSS: ${{ secrets.AUTO_SET_STOP_LOSS || vars.AUTO_SET_STOP_LOSS || 'true' }}
           STOP_LOSS_MODE: ${{ secrets.STOP_LOSS_MODE || vars.STOP_LOSS_MODE || 'tight_only' }}
           CLOSE_MODE: ${{ secrets.CLOSE_MODE || vars.CLOSE_MODE || 'market' }}
+          ENTRY_ORDER_TYPE: ${{ secrets.ENTRY_ORDER_TYPE || vars.ENTRY_ORDER_TYPE || 'maker' }}
+          MAKER_TIMEOUT_SECONDS: ${{ secrets.MAKER_TIMEOUT_SECONDS || vars.MAKER_TIMEOUT_SECONDS || '25' }}
+          MAKER_POLL_INTERVAL: ${{ secrets.MAKER_POLL_INTERVAL || vars.MAKER_POLL_INTERVAL || '2.0' }}
+          MAKER_FALLBACK_TO_MARKET: ${{ secrets.MAKER_FALLBACK_TO_MARKET || vars.MAKER_FALLBACK_TO_MARKET || 'true' }}
           NOTIFY_DETAILS: ${{ secrets.NOTIFY_DETAILS || vars.NOTIFY_DETAILS || 'true' }}
           SIGNAL_NOTIFY_MODE: ${{ secrets.SIGNAL_NOTIFY_MODE || vars.SIGNAL_NOTIFY_MODE || 'operation' }}
           

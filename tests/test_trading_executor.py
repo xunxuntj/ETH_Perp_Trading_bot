@@ -260,8 +260,9 @@ class TestTradeExecutor:
         assert result1["order_id"].startswith("sim_long")
         assert result2["order_id"].startswith("sim_short")
 
-    def test_live_run_methods_called(self, executor_live_run, mock_client):
+    def test_live_run_methods_called(self, executor_live_run, mock_client, monkeypatch):
         """测试实盘模式下 client 方法被正确调用"""
+        monkeypatch.setenv("ENTRY_ORDER_TYPE", "market")
         # Test open long with limit TP
         mock_client.create_order.reset_mock()
         res_long = executor_live_run.open_long(2813.0, 2800.0, 27, 2900.0)

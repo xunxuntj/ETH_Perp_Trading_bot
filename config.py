@@ -202,6 +202,14 @@ STOP_LOSS_MODE = os.environ.get("STOP_LOSS_MODE", "tight_only")
 # 平仓模式："market" = 市价, "limit" = 限价
 CLOSE_MODE = os.environ.get("CLOSE_MODE", "market")
 
+# 开仓订单模式："maker" = Post-Only 限价挂单（省手续费，超时撤单或回退市价），"market" = 市价单
+ENTRY_ORDER_TYPE = os.environ.get("ENTRY_ORDER_TYPE", "maker").lower()
+# Maker 挂单最大等待时间（秒）与轮询间隔（秒），控制单标的耗时以适配串行 5m 周期
+MAKER_TIMEOUT_SECONDS = int(os.environ.get("MAKER_TIMEOUT_SECONDS", "25"))
+MAKER_POLL_INTERVAL = float(os.environ.get("MAKER_POLL_INTERVAL", "2.0"))
+# Maker 超时或被 POC 拒单后是否回退市价补齐（True = 防踏空，False = 放弃本根K线等待下次）
+MAKER_FALLBACK_TO_MARKET = os.environ.get("MAKER_FALLBACK_TO_MARKET", "true").lower() == "true"
+
 # Telegram 通知中是否包含详细日志（模拟模式下）
 NOTIFY_DETAILS = os.environ.get("NOTIFY_DETAILS", "true").lower() == "true"
 

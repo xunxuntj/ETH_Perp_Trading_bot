@@ -347,8 +347,53 @@ class GateClient:
         
         return results
     
+    def get_order_book_top(self, contract: str) -> Optional[dict]:
+        """Fetch top-of-book best bid/ask for Maker Post-Only pricing."""
+        full_url = f"{BASE_URL}/futures/usdt/order_book"
+        try:
+            resp = self.session.get(
+                full_url,
+                params={"contract": contract, "limit": 1},
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            bids = data.get("bids") or []
+            asks = data.get("asks") or []
+            bid = float(bids[0]["p"]) if bids else 0.0
+            ask = float(asks[0]["p"]) if asks else 0.0
+            if bid > 0 and ask > 0:
+                return {"bid": bid, "ask": ask}
+            return None
+        except Exception:
+            return None
+
+    def get_order(self, order_id: str) -> Optional[dict]:
+        """Fetch a single futures order status by order ID."""
+        url_path = f"/api/v4/futures/usdt/orders/{order_id}"
+        full_url = f"{BASE_URL}/futures/usdt/orders/{order_id}"
+        headers = self._sign("GET", url_path, "", "")
+        resp = self.session.get(full_url, headers=headers, timeout=self.timeout)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        return data if isinstance(data, dict) else None
+
+    def cancel_order(self, order_id: str) -> Optional[dict]:
+        """Cancel a single open futures order by order ID."""
+        url_path = f"/api/v4/futures/usdt/orders/{order_id}"
+        full_url = f"{BASE_URL}/futures/usdt/orders/{order_id}"
+        headers = self._sign("DELETE", url_path, "", "")
+        resp = self.session.delete(full_url, headers=headers, timeout=self.timeout)
+        if resp.status_code not in (200, 201):
+            return None
+        data = resp.json()
+        return data if isinstance(data, dict) else None
+
     def create_order(self, contract: str, size: int, price: Optional[float] = None,
-                     reduce_only: bool = False, text: str = "") -> dict:
+                     reduce_only: bool = False, text: str = "",
+                     tif: Optional[str] = None) -> dict:
         """
         下单
         
@@ -358,6 +403,7 @@ class GateClient:
             price: 价格（None 表示市价）
             reduce_only: 是否仅减仓
             text: 订单备注
+            tif: 有效类型（如 "poc" 表示 Post-Only Maker，"gtc"/"ioc" 为默认）
         
         Returns:
             API 返回的订单信息
@@ -379,10 +425,10 @@ class GateClient:
         
         if price is not None:
             order["price"] = self._format_price(contract, price)
-            order["tif"] = "gtc"  # Good-till-cancel
+            order["tif"] = tif or "gtc"  # Default limit Good-till-cancel, supports "poc" for Maker
         else:
             order["price"] = "0"
-            order["tif"] = "ioc"  # Immediate-or-cancel
+            order["tif"] = tif or "ioc"  # Immediate-or-cancel
         
         body = json.dumps(order)
         headers = self._sign("POST", url_path, "", body)
