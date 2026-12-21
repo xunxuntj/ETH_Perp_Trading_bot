@@ -2,7 +2,7 @@ import os
 import json
 import pandas as pd
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "backtest", "results")
 filepath = os.path.join(RESULTS_DIR, "optimal_5y_portfolio.json")
 

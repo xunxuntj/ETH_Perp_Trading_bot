@@ -1,239 +1,74 @@
-# 📁 项目组织结构
+# 📁 仓库目录组织结构 (Directory Structure)
 
-本项目已整理为清晰的开源项目结构。
+本仓库采用 **“现行 V2 双核生产主线”** 与 **“历史 A1/V1 统一封存归档”** 严格分离的目录结构，确保根目录清爽、职责单一、历史版本可随时审计与秒级回退。
 
-## 📚 文档清单（共 13 份）
+---
 
-### 🚀 快速开始（1-2 小时入门）
-
-| 文件 | 用途 | 难度 |
-|------|------|------|
-| **README.md** | 项目介绍、功能说明、快速导航 | ⭐ 必读 |
-| **QUICK_START.md** | 5 分钟快速启动、3 阶段流程 | ⭐ 必读 |
-| **CONFIGURATION.md** | 18 个参数详解、推荐值、示例 | ⭐⭐ 关键 |
-| **DEPLOYMENT.md** | 4 种部署方案（GitHub Actions / VPS / Docker / 本地） | ⭐⭐ 关键 |
-
-### 📊 深入理解（2-3 小时学习）
-
-| 文件 | 用途 | 难度 |
-|------|------|------|
-| **SIGNAL_LOGIC_QUICK_REFERENCE.md** | 交易信号详解、进场/平仓条件、风险规则 | ⭐⭐⭐ |
-| **STOPLOSS_TIGHTENING_MECHANISM.md** | 止损追踪、三阶段转换、实际示例 | ⭐⭐⭐ |
-| **STOPLOSS_FLOW_DIAGRAM.md** | 持仓管理流程图、阶段转换可视化 | ⭐⭐ |
-| **SYSTEM_ARCHITECTURE.md** | 系统设计、模块架构、数据流 | ⭐⭐⭐ |
-
-### 🧪 测试和验证
-
-| 文件 | 用途 | 难度 |
-|------|------|------|
-| **TESTING.md** | 9 个测试模块、运行方法、集成流程 | ⭐⭐ |
-
-### 👥 社区和项目信息
-
-| 文件 | 用途 | 难度 |
-|------|------|------|
-| **CONTRIBUTING.md** | 贡献指南、代码标准、提交流程 | ⭐ |
-| **PROJECT_STATUS.md** | 完成度统计、质量指标、未来规划 | ⭐ |
-| **RELEASE_READY.md** | 发布准备检查、完整性验证 | ⭐ |
-| **OPEN_SOURCE_CHECKLIST.md** | 开源项目质量检查清单 | ⭐ |
-
-## 💻 代码文件结构
+## 1. 完整目录树
 
 ```
-eth-trading-bot/
-├── 📄 核心程序
-│   ├── main.py              # 主程序入口（每30分钟运行）
-│   ├── config.py            # 配置管理（18个参数）
-│   ├── strategy.py          # 策略核心逻辑
-│   └── execution_flow.py    # 完整交易流程编排
+ETH_Perp_Trading_bot/
+├── .github/workflows/                 # GitHub Actions 自动化运维流水线
+│   ├── trading-external-trigger.yml   # [核心] 5 分钟单容器双账户并发实盘巡检工作流
+│   ├── report.yml                     # [报告] 主子账户合并净值交互式 HTML 报告工作流
+│   └── ci.yml                         # [质检] Push / PR 自动运行全套 Pytest 回归测试
 │
-├── 🔌 功能模块
-│   ├── gate_client.py       # Gate.io API 封装
-│   ├── indicators.py        # 技术指标（SuperTrend、DEMA）
-│   ├── position_state.py    # 持仓状态管理
-│   ├── cooldown.py          # 冷静期机制
-│   ├── trading_executor.py  # 交易执行器
-│   └── telegram_notifier.py # Telegram 通知
+├── 📄 核心生产代码 (V2 Dual-Pod 主线)
+│   ├── main.py                        # 统一运行入口 (V2 双核主线 / V1 热备切换 / 一键收尾清仓)
+│   ├── strategy_v2_post_etf.py        # V2 双核策略引擎 (DualPodContext + N1 截面 + N2 资金费)
+│   ├── config.py                      # 零硬编码统一参数配置中心 (全环境变量可覆盖)
+│   ├── execution_flow.py              # 信号 -> 交易动作编排与主/子账号状态隔离控制器
+│   ├── trading_executor.py            # Maker 限价执行器 + 零裸仓止损重试与紧急强平回滚
+│   ├── gate_client.py                 # Gate.io API v4 连接池客户端 (含自动脱敏与单向持仓对齐)
+│   ├── indicators.py                  # 技术指标计算库 (ATR / ATR-Z / EMA / SuperTrend / CHOP / ER)
+│   ├── daily_ema_validator.py         # 日线严格已收盘与预热完整性校验器
+│   ├── cooldown.py                    # 全局永久本金熔断锁与冷静期状态管理
+│   ├── position_state.py              # 持仓阶段与 Tick 精度止损更新状态机
+│   ├── telegram_notifier.py           # 带异常凭证全自动脱敏的 Telegram 推送模块
+│   ├── generate_portfolio_report.py   # 主子账户合并绩效与分币种归因 HTML 报告生成器
+│   └── strategy.py                    # 轻量兼容代理 (映射至 archive/a1_v1_supertrend/strategy_a1_v1.py)
 │
-├── 🧪 测试模块
+├── 🛠️ 运维辅助工具与模板
+│   ├── clean_orphan_orders.py         # 无持仓合约残留孤立挂单/触发单一键清理工具
+│   ├── sync_portfolio_leverage.py     # 全组合合约杠杆批量同步检修工具
+│   ├── trigger_workflow.sh            # 本地命令行触发 GitHub Actions 工作流脚本
+│   ├── monitor_runs.sh                # 命令行实时监听 GitHub Actions 运行状态脚本
+│   └── templates/                     # HTML 评估报告前端交互模板 (Tailwind + Chart.js)
+│
+├── 🧪 自动化测试套件 (164+ 测试用例)
 │   └── tests/
-│       ├── test_strategy_logic.py
-│       ├── test_position_state.py
-│       ├── test_stop_loss_integration.py
-│       ├── test_trading_executor.py
-│       ├── test_gate_api.py
-│       ├── test_kline_completion.py
-│       ├── test_cooldown_optimization.py
-│       └── test_locked_logic.py
+│       ├── test_strategy_v2_post_etf.py               # V2 双核信号、排名、冷静期与主子隔离单测
+│       ├── test_security_safeguards_and_efficiency.py # 零裸仓回滚、防双倍超仓、插针拦截、并发预取与零隐私扫描
+│       ├── test_maker_entry.py                        # Post-Only Maker 挂单、部分成交与超时撤单单测
+│       ├── test_trading_executor.py                   # 交易执行器开平仓、杠杆同步与止损先创后撤单测
+│       ├── test_daily_ema_validator_paths.py          # 日线跨日边界、缺口与脏数据降级保护单测
+│       └── ...                                        # 其余指标、状态机与 V1 热备回归测试模块
 │
-├── ⚙️ 配置文件
-│   ├── requirements.txt      # Python 依赖
-│   ├── .gitignore           # Git 忽略规则
-│   ├── .github/workflows/
-│   │   └── trading.yml      # GitHub Actions 工作流
-│   └── LICENSE              # MIT 许可证
+├── 📉 历史数据与回测工具箱
+│   └── backtest/
+│       ├── data/                      # BTC / ETH / SOL / DOGE / LINK 5 年多周期历史 K 线 CSV
+│       └── *.py                       # 历史回测与参数稳健性检验脚本
 │
-└── 📚 文档文件（13份）
-    ├── README.md                           # 项目主入口
-    ├── QUICK_START.md                      # 5分钟快速启动
-    ├── CONFIGURATION.md                    # 配置参数完全指南
-    ├── DEPLOYMENT.md                       # 部署方案详解
-    ├── SIGNAL_LOGIC_QUICK_REFERENCE.md     # 交易信号详解
-    ├── STOPLOSS_TIGHTENING_MECHANISM.md    # 止损机制详解
-    ├── STOPLOSS_FLOW_DIAGRAM.md            # 持仓流程图解
-    ├── SYSTEM_ARCHITECTURE.md              # 系统架构设计
-    ├── TESTING.md                          # 测试指南
-    ├── CONTRIBUTING.md                     # 贡献指南
-    ├── PROJECT_STATUS.md                   # 项目状态报告
-    ├── RELEASE_READY.md                    # 发布准备清单
-    └── OPEN_SOURCE_CHECKLIST.md            # 开源质量检查
+├── 📦 历史策略统一存档目录 (Archive)
+│   └── archive/
+│       ├── a1_v1_supertrend/          # ⭐ 第一代 A1/V1 策略完整源码、SOP 文档与研究脚本统一归档
+│       │   ├── README.md              # A1 144 天实盘收官基准指标 (+25.96% / PF 1.50) 与回退说明
+│       │   ├── strategy_a1_v1.py      # A1/V1 策略完整实现源码
+│       │   ├── docs/                  # A1 交易卡片、信号速查、三阶段止损流程图与 API 调研文档
+│       │   └── research_scripts/      # V1 阶段历史诊断与参数扫描脚本
+│       ├── v9.7_legacy/               # 早期单币种 V9.6 / V9.7 PineScript 归档
+│       └── obsolete_docs_and_reports/ # 早期开发阶段历史记录归档
+│
+└── 📚 根级权威文档套件 (全部对齐 V2 双核生产策略)
+    ├── README.md                      # 项目总览、V2 双核收益矩阵与快速索引
+    ├── TRADING_STRATEGY_CARD.md       # V2 双账户双核策略完整标准作业卡片 (SOP)
+    ├── QUICK_START.md                 # 5 分钟快速安装、模拟验证与上线指南
+    ├── CONFIGURATION.md               # 全量环境变量与 config.py 参数参考字典
+    ├── DEPLOYMENT.md                  # GitHub Actions 部署与日常运维操作手册
+    ├── SYSTEM_ARCHITECTURE.md         # 系统分层数据流与核心模块职责说明
+    ├── DIRECTORY_STRUCTURE.md         # 本仓库目录组织说明
+    ├── TESTING.md                     # 自动化测试矩阵与运行指南
+    ├── EXTERNAL_SCHEDULING_GUIDE.md   # cron-job.org 外部 5 分钟精准调度配置指南
+    ├── SAFETY_GUIDELINES.md           # 公开仓库零密钥/零隐私安全准则
+    └── CONTRIBUTING.md                # 代码贡献与质量规范
 ```
-
-## 🎯 推荐阅读路径
-
-### 🚀 30分钟快速入门
-
-```
-1. README.md (3分钟)
-   ↓
-2. QUICK_START.md (5分钟)
-   ↓
-3. CONFIGURATION.md 基础部分 (10分钟)
-   ↓
-4. 选择 DEPLOYMENT.md 中的方案 (10分钟)
-   ↓
-5. 跟随步骤启动！
-```
-
-### 📚 2小时深入学习
-
-```
-1. README.md (5分钟)
-2. QUICK_START.md (5分钟)
-3. CONFIGURATION.md 完整阅读 (30分钟)
-4. DEPLOYMENT.md 完整阅读 (20分钟)
-5. SIGNAL_LOGIC_QUICK_REFERENCE.md (30分钟)
-6. 运行 TESTING.md 的示例 (20分钟)
-```
-
-### 🧠 完全掌握（4-5小时）
-
-```
-阅读所有 13 份文档 + 查看源代码
-```
-
-## 📊 项目统计
-
-| 指标 | 数值 |
-|------|------|
-| 核心代码文件 | 10 个 |
-| 测试文件 | 8 个 |
-| 文档文件 | 13 个 |
-| 源代码行数 | ~3000 行 |
-| 文档字数 | ~25000+ 字 |
-| 配置参数 | 18 个（100% 文档化） |
-| 测试用例 | 50+ 个 |
-| 代码示例 | 50+ 个 |
-| 常见问题 | 25+ 个 |
-
-## ✨ 项目特色
-
-| 特色 | 说明 |
-|------|------|
-| 🎯 精准策略 | DEMA 精度 99.99%（与 TradingView 对齐） |
-| 🚀 易于部署 | GitHub Actions 一键免费部署 ⭐ 推荐 |
-| 📚 文档完善 | 13 份专业文档，面向多种用户 |
-| 🧪 测试完整 | 50+ 测试用例，覆盖率 85%+ |
-| 🛡️ 风险管理 | 熔断、冷静期、止损追踪等完善机制 |
-| 💬 社区友好 | 清晰的贡献指南，欢迎社区参与 |
-
-## 🎓 用户类型和推荐
-
-### 👤 完全新手交易员
-
-**你想**: 快速体验这个交易策略
-
-**推荐路径**: 
-1. 阅读 README.md
-2. 按照 QUICK_START.md 操作
-3. 查看 CONFIGURATION.md 中的"推荐值"
-4. 选择 GitHub Actions 部署（最简单！）
-
-**预计时间**: 30 分钟
-
----
-
-### 👤 有经验的交易员
-
-**你想**: 理解策略逻辑，调整参数
-
-**推荐路径**:
-1. 阅读 README.md
-2. 精读 CONFIGURATION.md
-3. 精读 SIGNAL_LOGIC_QUICK_REFERENCE.md
-4. 精读 STOPLOSS_TIGHTENING_MECHANISM.md
-5. 部署并根据需要调整参数
-
-**预计时间**: 2 小时
-
----
-
-### 👤 Python 开发者
-
-**你想**: 理解代码架构，贡献改进
-
-**推荐路径**:
-1. 阅读 SYSTEM_ARCHITECTURE.md
-2. 查看源代码（main.py → strategy.py → 各模块）
-3. 阅读 TESTING.md 并运行测试
-4. 阅读 CONTRIBUTING.md
-5. 做出你的贡献！
-
-**预计时间**: 3-4 小时
-
----
-
-### 👤 DevOps / 系统管理员
-
-**你想**: 部署到生产环境
-
-**推荐路径**:
-1. 阅读 DEPLOYMENT.md
-2. 选择合适的部署方案（GitHub Actions / VPS / Docker）
-3. 按照步骤部署和配置
-
-**推荐方案**: GitHub Actions（最简单、免费、可靠）
-
-**预计时间**: 15-30 分钟
-
-## 🔗 快速导航
-
-| 我想... | 点击这里 |
-|--------|---------|
-| 了解项目 | [README.md](README.md) |
-| 快速启动 | [QUICK_START.md](QUICK_START.md) |
-| 配置参数 | [CONFIGURATION.md](CONFIGURATION.md) |
-| 部署项目 | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| 理解策略 | [SIGNAL_LOGIC_QUICK_REFERENCE.md](SIGNAL_LOGIC_QUICK_REFERENCE.md) |
-| 理解止损 | [STOPLOSS_TIGHTENING_MECHANISM.md](STOPLOSS_TIGHTENING_MECHANISM.md) |
-| 查看架构 | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
-| 运行测试 | [TESTING.md](TESTING.md) |
-| 贡献代码 | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| 项目信息 | [PROJECT_STATUS.md](PROJECT_STATUS.md) |
-
-## ✅ 项目完成度
-
-- ✅ 核心功能 100%
-- ✅ 文档编写 100%
-- ✅ 测试覆盖 85%+
-- ✅ 代码质量 99%
-- ✅ 安全性 100%
-- ✅ **总体完成度 99%**
-
-**项目已完全开源就绪！** 🚀
-
----
-
-**上次更新**: 2026-02-21  
-**文档版本**: v1.0  
-**项目版本**: v1.0.0-release

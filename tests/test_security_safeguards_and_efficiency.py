@@ -265,15 +265,19 @@ def test_credential_redaction_and_public_repo_zero_pii_leak(capsys):
 
     # 2. GateClient._redact must scrub api_key, api_secret, and exchange user_id
     gc = GateClient(api_key="my_super_secret_gate_key", api_secret="my_super_secret_gate_hmac")
-    redacted = gc._redact('{"user_id": 64436222, "key": "my_super_secret_gate_key", "sig": "my_super_secret_gate_hmac"}')
-    assert "64436222" not in redacted
+    redacted = gc._redact('{"user_id": 99887766, "key": "my_super_secret_gate_key", "sig": "my_super_secret_gate_hmac"}')
+    assert "99887766" not in redacted
     assert "my_super_secret_gate_key" not in redacted
     assert "my_super_secret_gate_hmac" not in redacted
 
-    # 3. Static scan of production Python, Workflow, and Shell files for personal identifiers / paths
+    # 3. Static regex scan of all tracked non-asset files for hardcoded local user paths or raw tokens
+    import re
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     tracked = subprocess.check_output(["git", "ls-files"], cwd=repo_root, text=True).splitlines()
-    forbidden_tokens = ("xunxuntj1", "64436222", "Jason Zhang", r"OneDrive\6Career")
+    forbidden_regexes = [
+        re.compile(r"[A-Za-z]:\\Users\\[^\\]+\\OneDrive", re.I),
+        re.compile(r"(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    ]
     for rel_path in tracked:
         if rel_path.startswith("tests/") or rel_path.endswith((".csv", ".jpg", ".png", ".html")):
             continue
@@ -282,5 +286,5 @@ def test_credential_redaction_and_public_repo_zero_pii_leak(capsys):
             continue
         with open(full_p, "r", encoding="utf-8", errors="ignore") as fp:
             content = fp.read()
-        for tok in forbidden_tokens:
-            assert tok not in content, f"Forbidden private identifier '{tok}' found in public tracked file {rel_path}"
+        for rx in forbidden_regexes:
+            assert not rx.search(content), f"Forbidden local path or secret pattern '{rx.pattern}' found in {rel_path}"

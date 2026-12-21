@@ -152,7 +152,7 @@ git clone https://github.com/YOUR_USERNAME/eth-trading-bot.git
 cd eth-trading-bot
 
 # 添加上游远程
-git remote add upstream https://github.com/xunxuntj/eth-trading-bot.git
+git remote add upstream https://github.com/<upstream-owner>/ETH_Perp_Trading_bot.git
 ```
 
 ### Step 2: 创建特性分支
@@ -350,7 +350,7 @@ def test_your_function_edge_case():
    - [故障排查](DEPLOYMENT.md#故障排查)
 
 2. **搜索已有 Issue** - 可能有人遇到过
-   - https://github.com/xunxuntj/eth-trading-bot/issues
+   - https://github.com/<repo-owner>/ETH_Perp_Trading_bot/issues
 
 3. **创建新 Issue**
    - 描述问题的详细信息
