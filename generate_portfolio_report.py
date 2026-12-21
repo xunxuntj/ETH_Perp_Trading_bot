@@ -12,59 +12,28 @@ from typing import Optional, Tuple, Dict, Any
 from gate_client import GateClient
 from telegram_notifier import send_telegram_document, send_telegram_message
 
-# Load config default values
-try:
-    from config import (
-        RISK_MODE as DEFAULT_RISK_MODE, 
-        RISK_FIXED_AMOUNT as DEFAULT_RISK_FIXED_AMOUNT,
-        RISK_PERCENT as DEFAULT_RISK_PERCENT,
-        PORTFOLIO_BASKET,
-        PORTFOLIO_WEIGHTS
-    )
-except ImportError:
-    DEFAULT_RISK_MODE = "fixed"
-    DEFAULT_RISK_FIXED_AMOUNT = 5.0
-    DEFAULT_RISK_PERCENT = 0.015
-    PORTFOLIO_BASKET = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "DOGE_USDT"]
-    PORTFOLIO_WEIGHTS = {"BTC_USDT": 0.45, "ETH_USDT": 0.10, "SOL_USDT": 0.35, "DOGE_USDT": 0.10}
-
+# Load config default values (centralized, zero hard-coded duplication)
+from config import (
+    GATE_API_BASE_URL,
+    PORTFOLIO_BASKET,
+    PORTFOLIO_WEIGHTS,
+    REPORT_FALLBACK_INITIAL_CAPITAL,
+    RISK_FIXED_AMOUNT as DEFAULT_RISK_FIXED_AMOUNT,
+    RISK_MODE as DEFAULT_RISK_MODE,
+    RISK_PERCENT as DEFAULT_RISK_PERCENT,
+    V2_N1_BASKET,
+    V2_N2_BASKET,
+    get_default_tick_size,
+    get_face_value,
+)
 
 # Global Candlestick cache to avoid duplicate API requests
 kline_cache = {}
 
-def get_face_value(contract: str) -> float:
-    """
-    Get contract face value (size multiplier) based on contract name
-    """
-    c_upper = contract.upper()
-    if "ETH" in c_upper:
-        return 0.01
-    elif "BTC" in c_upper:
-        return 0.0001
-    elif "SOL" in c_upper:
-        return 1.0
-    elif "DOGE" in c_upper:
-        return 10.0
-    elif "LINK" in c_upper:
-        return 1.0
-    return 0.01
 
 def get_tick_size(contract: str) -> float:
-    """
-    Get contract tick size (minimum price step)
-    """
-    c_upper = contract.upper()
-    if "ETH" in c_upper:
-        return 0.1
-    elif "BTC" in c_upper:
-        return 0.1
-    elif "SOL" in c_upper:
-        return 0.01
-    elif "DOGE" in c_upper:
-        return 0.00005
-    elif "LINK" in c_upper:
-        return 0.001
-    return 0.01
+    """Delegate contract tick size lookup to centralized config."""
+    return get_default_tick_size(contract)
 
 
 def get_kline_close(client: GateClient, contract: str, timestamp: int) -> float:
@@ -83,8 +52,7 @@ def get_kline_close(client: GateClient, contract: str, timestamp: int) -> float:
     from_t = aligned_t - 3600
     to_t = aligned_t + 3600
     
-    BASE_URL = "https://api.gateio.ws/api/v4"
-    url = f"{BASE_URL}/futures/usdt/candlesticks"
+    url = f"{GATE_API_BASE_URL}/futures/usdt/candlesticks"
     params = {
         "contract": contract,
         "interval": "30m",
@@ -172,9 +140,8 @@ def fetch_all_position_closes(client: GateClient, contract: str, start_dt: datet
     to_timestamp = int(end_dt.timestamp())
     start_timestamp = int(start_dt.timestamp())
     
-    BASE_URL = "https://api.gateio.ws/api/v4"
     url_path = "/api/v4/futures/usdt/position_close"
-    full_url = f"{BASE_URL}/futures/usdt/position_close"
+    full_url = f"{GATE_API_BASE_URL}/futures/usdt/position_close"
     
     max_pages = 50
     page = 0
@@ -546,9 +513,8 @@ def main():
     sub_client = GateClient(sub_key, sub_secret) if (sub_key and sub_secret) else None
 
     strategy_mode = os.environ.get("STRATEGY_MODE", "v2_post_etf").strip().lower()
-    active_basket = list(PORTFOLIO_BASKET)
-    if (strategy_mode == "v2_post_etf" or sub_client is not None) and "LINK_USDT" not in active_basket:
-        active_basket.append("LINK_USDT")
+    active_basket = list(V2_N1_BASKET) if (strategy_mode == "v2_post_etf" or sub_client is not None) else list(PORTFOLIO_BASKET)
+    sub_basket_set = set(V2_N2_BASKET)
 
     # Query closed positions for all basket symbols (aggregating Main + Sub account when configured)
     asset_dfs = {}
@@ -558,7 +524,7 @@ def main():
     for symbol in active_basket:
         df_main = fetch_all_position_closes(client, symbol, start_dt, end_dt)
         df_sub = pd.DataFrame()
-        if sub_client is not None and symbol in ("BTC_USDT", "ETH_USDT", "SOL_USDT"):
+        if sub_client is not None and symbol in sub_basket_set:
             try:
                 df_sub = fetch_all_position_closes(sub_client, symbol, start_dt, end_dt)
                 if not df_sub.empty:
@@ -574,7 +540,7 @@ def main():
         
     try:
         acct = client.get_account()
-        current_equity = float(acct.get('total', 1000.0) or 0.0)
+        current_equity = float(acct.get('total', REPORT_FALLBACK_INITIAL_CAPITAL) or 0.0)
         if sub_client is not None:
             try:
                 sub_acct = sub_client.get_account()
@@ -582,14 +548,14 @@ def main():
             except Exception as sub_eq_err:
                 print(f"⚠️ Failed to fetch sub-account balance: {sub_eq_err}")
     except Exception as e:
-        print(f"⚠️ Failed to fetch current account total balance, fallback to 1000.0 U: {e}")
-        current_equity = 1000.0
+        print(f"⚠️ Failed to fetch current account total balance, fallback to {REPORT_FALLBACK_INITIAL_CAPITAL:.1f} U: {e}")
+        current_equity = REPORT_FALLBACK_INITIAL_CAPITAL
 
     PORTFOLIO_BASKET[:] = active_basket
         
     if all_empty:
         print(f"⚠️ No trading data found for any basket symbol in this period.")
-        initial_capital = float(current_equity) if current_equity > 0 else 1000.0
+        initial_capital = float(current_equity) if current_equity > 0 else REPORT_FALLBACK_INITIAL_CAPITAL
         for symbol in PORTFOLIO_BASKET:
             asset_stats[symbol] = calculate_single_asset_stats(pd.DataFrame(), symbol, initial_capital)
             

@@ -5,10 +5,20 @@
 
 set -e
 
-# GitHub 配置
-REPO_OWNER="xunxuntj"
-REPO_NAME="ETH_Perp_Trading_bot"
-EVENT_TYPE="trading-check"
+# GitHub 配置 (通过环境变量 GITHUB_REPOSITORY="owner/repo" 或 REPO_OWNER / REPO_NAME 注入，避免硬编码账号)
+if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    REPO_OWNER="${GITHUB_REPOSITORY%%/*}"
+    REPO_NAME="${GITHUB_REPOSITORY##*/}"
+else
+    REPO_OWNER="${REPO_OWNER:-}"
+    REPO_NAME="${REPO_NAME:-ETH_Perp_Trading_bot}"
+fi
+EVENT_TYPE="${EVENT_TYPE:-trading-check}"
+
+if [ -z "$REPO_OWNER" ]; then
+    echo "❌ 错误：请通过环境变量设置 REPO_OWNER 或 GITHUB_REPOSITORY (如 owner/repo)"
+    exit 1
+fi
 
 # 从参数或环境变量获取 token
 GITHUB_TOKEN="${1:-${GITHUB_TOKEN}}"

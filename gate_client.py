@@ -13,32 +13,56 @@ import json
 from typing import Optional
 import pandas as pd
 import os
+import re
 
-BASE_URL = "https://api.gateio.ws/api/v4"
+from config import (
+    GATE_API_BASE_URL,
+    GATE_HTTP_CONNECT_TIMEOUT,
+    GATE_HTTP_MAX_RETRIES,
+    GATE_HTTP_POOL_MAXSIZE,
+    GATE_HTTP_READ_TIMEOUT,
+    get_default_tick_size,
+)
+
+BASE_URL = GATE_API_BASE_URL
 
 
 class GateClient:
-    def __init__(self, api_key: str = "", api_secret: str = "", debug: bool = False):
+    def __init__(self, api_key: str = "", api_secret: str = "", debug: bool = False, base_url: Optional[str] = None):
         self.api_key = api_key
         self.api_secret = api_secret
+        self.base_url = (base_url or os.environ.get("GATE_API_BASE_URL", BASE_URL)).rstrip("/")
         self.session = requests.Session()
-        # Mount automatic retry adapter for idempotent GET requests (429 / 5xx)
+        # Mount connection-pooled automatic retry adapter for idempotent GET requests (429 / 5xx)
         retry_strategy = Retry(
-            total=3,
+            total=GATE_HTTP_MAX_RETRIES,
             backoff_factor=0.5,
             status_forcelist=[429, 500, 502, 503, 504],
             allowed_methods=["GET"],
             raise_on_status=False,
         )
-        adapter = HTTPAdapter(max_retries=retry_strategy)
+        adapter = HTTPAdapter(
+            pool_connections=GATE_HTTP_POOL_MAXSIZE,
+            pool_maxsize=GATE_HTTP_POOL_MAXSIZE,
+            max_retries=retry_strategy,
+        )
         self.session.mount("https://", adapter)
         self.session.mount("http://", adapter)
-        self.timeout = (5, 15)  # (connect_timeout, read_timeout) seconds
+        self.timeout = (GATE_HTTP_CONNECT_TIMEOUT, GATE_HTTP_READ_TIMEOUT)
         # Enable debug if parameter True or environment variable GATE_DEBUG is set
         gate_debug = os.getenv('GATE_DEBUG', '').lower()
         self.debug = bool(debug or (gate_debug not in ('', '0', 'false', 'no', 'off')))
         self._contract_cache = {}
         self._in_dual_mode = False
+
+    def _redact(self, text: object) -> str:
+        """Mask API credentials and exchange user_id fields before printing to public CI logs."""
+        msg = str(text or "")
+        for secret in (self.api_key, self.api_secret):
+            if secret and len(secret) >= 4:
+                msg = msg.replace(secret, "***")
+        msg = re.sub(r'("?(?:user_id|user|uid)"?\s*:\s*)[0-9]+', r"\1***", msg, flags=re.IGNORECASE)
+        return msg
     
     def _clean_text(self, text: str) -> str:
         """
@@ -221,7 +245,7 @@ class GateClient:
         resp = self.session.get(full_url, headers=headers, timeout=self.timeout)
         if self.debug:
             try:
-                print(f"[GATE DEBUG] GET {full_url} status={resp.status_code} text={resp.text[:1000]}")
+                print(f"[GATE DEBUG] GET {full_url} status={resp.status_code} text={self._redact(resp.text[:1000])}")
             except Exception:
                 pass
         
@@ -283,17 +307,16 @@ class GateClient:
         # Debug: print request/response info to trace behavior in CI/actions
         if self.debug:
             try:
-                text = resp.text
+                text = self._redact(resp.text)
             except Exception:
                 text = '<no-text>'
-            # mask sensitive header values for printing
             masked_headers = headers.copy()
-            if 'KEY' in masked_headers and masked_headers['KEY']:
-                masked_headers['KEY'] = masked_headers['KEY'][:4] + '...'
-            if 'SIGN' in masked_headers and masked_headers['SIGN']:
-                masked_headers['SIGN'] = masked_headers['SIGN'][:6] + '...'
+            if 'KEY' in masked_headers:
+                masked_headers['KEY'] = '***'
+            if 'SIGN' in masked_headers:
+                masked_headers['SIGN'] = '***'
             print(f"[GATE DEBUG] GET {full_url} headers={masked_headers} status={resp.status_code}")
-            print(f"[GATE DEBUG] resp.text (first 1000 chars): {text[:1000]}")
+            print(f"[GATE DEBUG] resp.text (redacted): {text[:1000]}")
 
         resp.raise_for_status()
 
@@ -301,13 +324,12 @@ class GateClient:
             data = resp.json()
             if self.debug:
                 import sys
-                print(f"[GATE RAW ACCOUNT] {data}", file=sys.stderr)
+                print(f"[GATE RAW ACCOUNT] {self._redact(json.dumps(data))}", file=sys.stderr)
         except Exception as e:
-            # If JSON decoding fails, log raw text for debugging and re-raise
             if self.debug:
-                print(f"[GATE DEBUG] Failed to parse JSON: {e}")
+                print(f"[GATE DEBUG] Failed to parse JSON: {self._redact(e)}")
                 try:
-                    print(f"[GATE DEBUG] resp.text full: {resp.text}")
+                    print(f"[GATE DEBUG] resp.text full: {self._redact(resp.text)}")
                 except Exception:
                     pass
             raise
@@ -902,7 +924,7 @@ class GateClient:
         resp = self.session.get(full_url, headers=headers, timeout=self.timeout)
         if self.debug:
             try:
-                print(f"[GATE DEBUG] GET {full_url} status={resp.status_code} text={resp.text[:1000]}")
+                print(f"[GATE DEBUG] GET {full_url} status={resp.status_code} text={self._redact(resp.text[:1000])}")
             except Exception:
                 pass
         
@@ -978,16 +1000,8 @@ class GateClient:
             contract_info = self.get_futures_contract(settle="usdt", contract=contract)
             tick_size = float(contract_info.get("order_price_round", "0.01"))
         except Exception as e:
-            # 异常时进行安全兜底
-            c_upper = contract.upper()
-            if "BTC" in c_upper:
-                tick_size = 0.1
-            elif "DOGE" in c_upper:
-                tick_size = 0.00005
-            elif "LINK" in c_upper:
-                tick_size = 0.001
-            else:
-                tick_size = 0.01
+            # 异常时使用统一配置中心默认 tick_size 兜底
+            tick_size = get_default_tick_size(contract)
                 
         rounded = round(price / tick_size) * tick_size
         tick_str = f"{tick_size:.10f}".rstrip('0')

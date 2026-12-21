@@ -19,6 +19,7 @@ from config import (
     ENABLE_AUTO_TRADING, AUTO_SET_STOP_LOSS,
     STOP_LOSS_MODE, CLOSE_MODE, LEVERAGE, TP_RATIO,
     ENTRY_ORDER_TYPE, MAKER_TIMEOUT_SECONDS, MAKER_POLL_INTERVAL, MAKER_FALLBACK_TO_MARKET,
+    STOP_LOSS_MAX_RETRIES, STOP_LOSS_RETRY_DELAY_SEC, EMERGENCY_CLOSE_ON_SL_FAILURE,
     get_tp_ratio, get_default_tick_size
 )
 
@@ -82,6 +83,77 @@ class TradeExecutor:
             stop_price=stop_loss,
             text=f"stop_loss_{direction}_{int(time.time())}"
         )
+
+    def _place_stop_with_retry_or_emergency_close(
+        self,
+        direction: str,
+        stop_loss: float,
+        qty: int,
+    ) -> tuple:
+        """
+        Place server-side stop-loss with bounded retries and dynamic price clamping.
+        If all attempts fail on a live filled position, execute emergency reduce_only market flatten
+        so an unprotected naked leveraged position is NEVER left open on the exchange.
+        Returns: (ok: bool, stop_order: Optional[dict], effective_stop: float, err_msg: str)
+        """
+        max_retries = max(1, int(os.environ.get("STOP_LOSS_MAX_RETRIES", str(STOP_LOSS_MAX_RETRIES))))
+        retry_delay = max(0.0, float(os.environ.get("STOP_LOSS_RETRY_DELAY_SEC", str(STOP_LOSS_RETRY_DELAY_SEC))))
+        emergency_close = (
+            str(os.environ.get("EMERGENCY_CLOSE_ON_SL_FAILURE", str(EMERGENCY_CLOSE_ON_SL_FAILURE))).lower() == "true"
+        )
+        candidate_stop = stop_loss
+        last_err = ""
+
+        for attempt in range(1, max_retries + 1):
+            try:
+                stop_order = self._set_stop_loss_order(direction, candidate_stop)
+                self._log("SET_STOP", f"✅ 设置止损单 {qty}张 @ {candidate_stop:.4f} (attempt={attempt})")
+                new_order_id = stop_order.get("id") if isinstance(stop_order, dict) else None
+                try:
+                    self.client.cancel_price_orders(contract=self.contract, except_order_id=new_order_id)
+                except Exception as cancel_err:
+                    self._log("SET_STOP_WARNING", f"⚠️ 新止损单已设置，但清理旧触发单失败: {str(cancel_err)}")
+                return True, stop_order, candidate_stop, ""
+            except Exception as sl_err:
+                last_err = str(sl_err)
+                self._log(
+                    "SET_STOP_RETRY_WARN",
+                    f"⚠️ 止损挂单第 {attempt}/{max_retries} 次失败: {last_err}",
+                )
+                if attempt < max_retries:
+                    if retry_delay > 0:
+                        time.sleep(retry_delay * attempt)
+                    if hasattr(self.client, "get_ticker"):
+                        try:
+                            tk = self.client.get_ticker(self.contract)
+                            if isinstance(tk, dict) and isinstance(tk.get("last"), (int, float)) and tk["last"] > 0:
+                                live_p = float(tk["last"])
+                                tick = self._get_tick_size()
+                                if direction == "long" and candidate_stop >= live_p:
+                                    candidate_stop = self._round_price(live_p - 2.0 * tick)
+                                elif direction == "short" and candidate_stop <= live_p:
+                                    candidate_stop = self._round_price(live_p + 2.0 * tick)
+                        except Exception:
+                            pass
+
+        self._log(
+            "CRITICAL_SL_FAILURE",
+            f"🚨 严重资金风险：开仓后连续 {max_retries} 次无法创建服务端止损单 ({last_err})",
+        )
+        if emergency_close:
+            rb_res = self.close_position(
+                direction=direction,
+                qty=qty,
+                reason="emergency_sl_fail_rollback",
+            )
+            rb_msg = rb_res.get("message", "")
+            return (
+                False,
+                None,
+                candidate_stop,
+                f"🚨 止损挂单连续 {max_retries} 次失败 ({last_err})，已触发零裸奔兜底紧急平仓回滚：{rb_msg}",
+            )
+        return False, None, candidate_stop, f"❌ 止损挂单连续 {max_retries} 次失败: {last_err}"
 
     def _compute_filled_qty(self, order: Optional[dict], requested_qty: int) -> int:
         """Extract executed contract quantity from a Gate.io order dict."""
@@ -218,7 +290,8 @@ class TradeExecutor:
                     if p_status == "finished":
                         break
 
-                # Cancel any remaining open order on timeout
+                # Cancel any remaining open order on timeout and STRICTLY verify cancellation before market fallback
+                cancel_unconfirmed = False
                 if str(latest_order.get("status", "")).lower() != "finished" and hasattr(self.client, "cancel_order"):
                     try:
                         cancelled = self.client.cancel_order(order_id)
@@ -230,8 +303,36 @@ class TradeExecutor:
                                 latest_order = recheck
                     except Exception as cancel_err:
                         self._log(f"OPEN_{direction.upper()}_CANCEL_WARN", f"⚠️ 撤单超时挂单提示: {cancel_err}")
+                        try:
+                            recheck = self.client.get_order(order_id)
+                            if isinstance(recheck, dict):
+                                latest_order = recheck
+                        except Exception:
+                            pass
+                    if str(latest_order.get("status", "")).lower() != "finished":
+                        cancel_unconfirmed = True
                 main_order = latest_order
                 filled_qty = self._compute_filled_qty(latest_order, qty)
+
+                if cancel_unconfirmed:
+                    self._log(
+                        f"OPEN_{direction.upper()}_CANCEL_UNCONFIRMED",
+                        f"🚨 Maker 挂单 {order_id} 撤单状态未确认 (已成 {filled_qty}/{qty})，中止市价补单以防双倍超仓！",
+                    )
+                    if filled_qty > 0:
+                        return {
+                            "success": True,
+                            "order": main_order,
+                            "filled_qty": filled_qty,
+                            "entry_mode": "maker_partial_cancel_unconfirmed",
+                        }
+                    return {
+                        "success": False,
+                        "order": main_order,
+                        "filled_qty": 0,
+                        "entry_mode": "maker_cancel_unconfirmed_aborted",
+                        "error": "maker_cancel_unconfirmed",
+                    }
             else:
                 # Minimal mock client without get_order support: treat returned order as filled
                 self._log(f"OPEN_{direction.upper()}_MAKER_FILLED", f"✅ Maker 挂单已提交 {qty}张 @ {maker_price:.4f}")
@@ -417,6 +518,22 @@ class TradeExecutor:
 
 
 
+            # 第1.2步：实盘防重仓检查（若交易所已存在非零持仓，拒绝重复叠加开仓单）
+            if not self._is_dry_run() and hasattr(self.client, "get_positions"):
+                try:
+                    existing_pos = self.client.get_positions(self.contract)
+                    if isinstance(existing_pos, dict) and isinstance(existing_pos.get("size"), (int, float)) and abs(int(existing_pos["size"])) > 0:
+                        msg = f"⚠️ 开多拦截：{self.contract} 已存在实盘持仓 ({existing_pos['size']}张)，拒绝重复叠加开仓"
+                        self._log("OPEN_LONG_DUP_GUARD", msg)
+                        return {
+                            "success": False,
+                            "order_id": None,
+                            "message": msg,
+                            "details": {"error": "position_already_exists", "existing_size": existing_pos["size"]},
+                        }
+                except Exception:
+                    pass
+
             # 第1.5步：下新单前清理当前合约任何可能的旧遗留挂单/触发单
             if not self._is_dry_run():
                 try:
@@ -438,7 +555,7 @@ class TradeExecutor:
             qty = entry_exec["filled_qty"]
             entry_mode = entry_exec["entry_mode"]
             
-            # 第3步：设置止损条件单
+            # 第3步：设置止损条件单（含自动重试 + 失败紧急平仓回滚兜底，严禁裸仓留存）
             stop_order = None
             if AUTO_SET_STOP_LOSS:
                 if self._is_dry_run():
@@ -451,15 +568,17 @@ class TradeExecutor:
                     }
                     self._log("SET_STOP", f"✅ [模拟] 设置止损单 {qty}张 @ {stop_loss:.2f}")
                 else:
-                    # 实际交易：先创建新止损，再清理旧触发单（先创后撤）
-                    stop_order = self._set_stop_loss_order("long", stop_loss)
-                    self._log("SET_STOP", f"✅ 设置止损单 {qty}张 @ {stop_loss:.2f}")
-                    
-                    new_order_id = stop_order.get("id")
-                    try:
-                        self.client.cancel_price_orders(contract=self.contract, except_order_id=new_order_id)
-                    except Exception as cancel_err:
-                        self._log("SET_STOP_WARNING", f"⚠️ 新止损单已设置，但清理旧触发单失败: {str(cancel_err)}")
+                    sl_ok, stop_order, eff_sl, sl_err = self._place_stop_with_retry_or_emergency_close(
+                        "long", stop_loss, qty
+                    )
+                    stop_loss = eff_sl
+                    if not sl_ok:
+                        return {
+                            "success": False,
+                            "order_id": main_order.get("id") if isinstance(main_order, dict) else None,
+                            "message": sl_err,
+                            "details": {"error": "stop_loss_failed_rolled_back", "entry_mode": entry_mode, "qty": qty},
+                        }
             
             # 第4步：设置限价止盈单 (若显式禁用固定止盈则跳过，绝不下 price=0 市价单)
             tp_order = None
@@ -562,6 +681,22 @@ class TradeExecutor:
 
 
 
+            # 第1.2步：实盘防重仓检查（若交易所已存在非零持仓，拒绝重复叠加开仓单）
+            if not self._is_dry_run() and hasattr(self.client, "get_positions"):
+                try:
+                    existing_pos = self.client.get_positions(self.contract)
+                    if isinstance(existing_pos, dict) and isinstance(existing_pos.get("size"), (int, float)) and abs(int(existing_pos["size"])) > 0:
+                        msg = f"⚠️ 开空拦截：{self.contract} 已存在实盘持仓 ({existing_pos['size']}张)，拒绝重复叠加开仓"
+                        self._log("OPEN_SHORT_DUP_GUARD", msg)
+                        return {
+                            "success": False,
+                            "order_id": None,
+                            "message": msg,
+                            "details": {"error": "position_already_exists", "existing_size": existing_pos["size"]},
+                        }
+                except Exception:
+                    pass
+
             # 第1.5步：下新单前清理当前合约任何可能的旧遗留挂单/触发单
             if not self._is_dry_run():
                 try:
@@ -583,7 +718,7 @@ class TradeExecutor:
             qty = entry_exec["filled_qty"]
             entry_mode = entry_exec["entry_mode"]
             
-            # 第3步：设置止损条件单
+            # 第3步：设置止损条件单（含自动重试 + 失败紧急平仓回滚兜底，严禁裸仓留存）
             stop_order = None
             if AUTO_SET_STOP_LOSS:
                 if self._is_dry_run():
@@ -596,15 +731,17 @@ class TradeExecutor:
                     }
                     self._log("SET_STOP", f"✅ [模拟] 设置止损单 {qty}张 @ {stop_loss:.2f}")
                 else:
-                    # 实际交易：先创建新止损，再清理旧触发单（先创后撤）
-                    stop_order = self._set_stop_loss_order("short", stop_loss)
-                    self._log("SET_STOP", f"✅ 设置止损单 {qty}张 @ {stop_loss:.2f}")
-                    
-                    new_order_id = stop_order.get("id")
-                    try:
-                        self.client.cancel_price_orders(contract=self.contract, except_order_id=new_order_id)
-                    except Exception as cancel_err:
-                        self._log("SET_STOP_WARNING", f"⚠️ 新止损单已设置，但清理旧触发单失败: {str(cancel_err)}")
+                    sl_ok, stop_order, eff_sl, sl_err = self._place_stop_with_retry_or_emergency_close(
+                        "short", stop_loss, qty
+                    )
+                    stop_loss = eff_sl
+                    if not sl_ok:
+                        return {
+                            "success": False,
+                            "order_id": main_order.get("id") if isinstance(main_order, dict) else None,
+                            "message": sl_err,
+                            "details": {"error": "stop_loss_failed_rolled_back", "entry_mode": entry_mode, "qty": qty},
+                        }
             
             # 第4步：设置限价止盈单 (若显式禁用固定止盈则跳过，绝不下 price=0 市价单)
             tp_order = None
@@ -729,27 +866,51 @@ class TradeExecutor:
                 }
             else:
                 # 实际交易：直接修改现有触发单的触发价（不取消重建）
-                # 第1步：查询现有open的price_orders，优先筛选持仓止损单
+                # 第1步：查询现有open的price_orders，按持仓方向匹配持仓止损单
+                expected_rule = 2 if direction == "long" else 1
                 existing_orders = self.client.get_price_orders(
                     contract=self.contract, status="open", limit=100
                 )
                 target_stop_order = None
                 if existing_orders:
                     for o in existing_orders:
-                        initial = o.get("initial", {})
+                        initial = o.get("initial", {}) or {}
+                        trigger = o.get("trigger", {}) or {}
                         is_ro = initial.get("reduce_only")
                         if is_ro is None:
                             is_ro = initial.get("is_reduce_only")
-                        if is_ro and str(initial.get("auto_size", "")).lower() == "close":
+                        rule_val = trigger.get("rule")
+                        rule_ok = (rule_val is None) or (int(rule_val) == expected_rule)
+                        if is_ro and str(initial.get("auto_size", "")).lower() == "close" and rule_ok:
                             target_stop_order = o
                             break
                     if target_stop_order is None:
                         target_stop_order = existing_orders[0]
 
                 if target_stop_order:
-                    # 第2步：存在触发单，直接修改触发价
+                    # 第2步：存在触发单，执行先创后撤更新；若更新返回失败则自动回退新建止损单兜底
                     order_id = str(target_stop_order.get("id"))
                     updated_order = self.client.update_price_order(order_id, new_stop, self.contract)
+                    if isinstance(updated_order, dict) and updated_order.get("success") is False:
+                        self._log("ADJUST_STOP_FALLBACK", f"⚠️ 修改止损单 {order_id} 失败 ({updated_order.get('message')})，回退直接新建止损单")
+                        new_order = self._set_stop_loss_order(direction, new_stop)
+                        new_id = new_order.get("id") if isinstance(new_order, dict) else None
+                        try:
+                            self.client.cancel_price_orders(contract=self.contract, except_order_id=new_id)
+                        except Exception:
+                            pass
+                        return {
+                            "success": True,
+                            "message": f"✅ 止损已重建保护 @ {new_stop:.2f}",
+                            "details": {
+                                "direction": direction,
+                                "old_stop": old_stop,
+                                "new_stop": new_stop,
+                                "qty": qty,
+                                "order_id": new_id,
+                                "method": "fallback_create",
+                            },
+                        }
                     self._log("ADJUST_STOP", f"✅ 止损已修改 {old_stop_str} → {new_stop:.2f} (order_id={order_id})")
                     
                     return {

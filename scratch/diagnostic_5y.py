@@ -4,15 +4,17 @@ import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
 
-# Ensure project directory is in path
-sys.path.insert(0, r"c:\Users\Jason Zhang\OneDrive\6Career\100KProject\CryptoTrading\ETH_Perp_Trading_Bot\ETH_Perp_Trading_bot")
+# Ensure project root directory is in sys.path dynamically (no hard-coded personal path)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 from indicators import (
     calculate_supertrend, calculate_dema, calculate_adx,
     calculate_ema, calculate_atr, calculate_rsi
 )
 
-DATA_DIR = r"c:\Users\Jason Zhang\OneDrive\6Career\100KProject\CryptoTrading\ETH_Perp_Trading_Bot\ETH_Perp_Trading_bot\backtest\data"
+DATA_DIR = os.path.join(PROJECT_ROOT, "backtest", "data")
 
 def load_data(contract: str) -> tuple:
     file_30m = os.path.join(DATA_DIR, f"{contract}_30m_5y.csv")

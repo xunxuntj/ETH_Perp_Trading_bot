@@ -1,3 +1,31 @@
+# Byte-compiled / cache
 __pycache__/
-*.pyc
-trading_state.json
+*.py[cod]
+.pytest_cache/
+
+# Environment & credentials (never commit secrets)
+.env
+.env.*
+*.pem
+*.key
+*secret*
+*credential*
+
+# Runtime trading state & circuit breaker locks
+*state*.json
+*state*.json.tmp
+circuit_breaker_lock.json
+execution_log.json
+
+# Generated live portfolio reports & downloaded artifacts
+portfolio_report_*.html
+report_*.html
+downloaded_report/
+trading-state-*/
+paper_trading/
+
+# Local scratch & temporary outputs
+scratch/*.csv
+scratch/*.json
+scratch/*.html
+*.log

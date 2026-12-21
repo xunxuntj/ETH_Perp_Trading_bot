@@ -4,16 +4,16 @@ Post-ETF Multi-Asset Quantitative Trading Executor (Supports V1 Classic & V2 Dua
 
 Modes (controlled via STRATEGY_MODE env var):
   - v2_post_etf (Production Active):
-      * Pod 1 (Main Account): N1_CarryXSec across [BTC, ETH, SOL, DOGE, LINK] (20% each)
-      * Pod 2 (Sub-Account xunxuntj1): N2_SafeFund across [BTC (40%), ETH (30%), SOL (30%)]
+      * Pod 1 (Main Account): N1_CarryXSec across V2_N1_BASKET
+      * Pod 2 (Sub-Account) : N2_SafeFund across V2_N2_BASKET
   - v1_supertrend (Instant Hot-Standby Fallback):
-      * Classic V1 30m/1H SuperTrend across [BTC (45%), SOL (35%), ETH (10%), DOGE (10%)]
+      * Classic V1 30m/1H SuperTrend across PORTFOLIO_BASKET
 """
 
+from datetime import datetime, timezone
 import json
 import os
 import sys
-from datetime import datetime, timezone
 
 from config import (
     ENABLE_AUTO_TRADING,
@@ -29,6 +29,8 @@ from config import (
     V2_N1_BASKET,
     V2_N2_BASKET,
     V2_N2_WEIGHTS,
+    V2_POD1_LABEL,
+    V2_POD2_LABEL,
     V2_RISK_SCALE,
 )
 from execution_flow import ExecutionFlow
@@ -97,11 +99,14 @@ def _run_v1_classic(main_client: GateClient, env_symbol: str) -> None:
             return
         target_basket = [env_symbol]
     else:
-        target_basket = PORTFOLIO_BASKET
+        target_basket = list(PORTFOLIO_BASKET)
 
+    default_w = 1.0 / max(1, len(PORTFOLIO_BASKET))
     for contract in target_basket:
+        # Ensure per-symbol V1 state file isolation when iterating multiple symbols in one process
+        os.environ["STATE_FILE"] = f"trading_state_{contract.lower()}.json"
         print("\n" + "-" * 50)
-        print(f"🔍 [V1 CONTRACT: {contract}] (Weight: {PORTFOLIO_WEIGHTS.get(contract, 0.25)*100:.0f}%)")
+        print(f"🔍 [V1 CONTRACT: {contract}] (Weight: {PORTFOLIO_WEIGHTS.get(contract, default_w)*100:.0f}%)")
         print("-" * 50)
         flow = ExecutionFlow(main_client, contract)
         result = flow.execute_strategy_and_trade()
@@ -115,6 +120,8 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
 
     risk_scale = float(os.environ.get("V2_RISK_SCALE", str(V2_RISK_SCALE)))
     global_cb = float(os.environ.get("GLOBAL_CIRCUIT_BREAKER_EQUITY", str(GLOBAL_CIRCUIT_BREAKER_EQUITY)))
+    pod1_label = os.environ.get("V2_POD1_LABEL", V2_POD1_LABEL)
+    pod2_label = os.environ.get("V2_POD2_LABEL", V2_POD2_LABEL)
 
     print("=" * 70)
     print("🚀 V2 POST-ETF DUAL-POD PORTFOLIO EXECUTOR (PURE NON-A1 ARCHITECTURE)")
@@ -140,7 +147,7 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
 
     flatten_once = os.environ.get("FLATTEN_LEGACY_ONCE", "false").strip().lower() == "true"
     if flatten_once:
-        print("🧹 [A1 收尾清仓模式] 正在检查并主动平掉主账号遗留仓位及全部挂单...")
+        print("🧹 [收尾清仓模式] 正在检查并主动平掉遗留仓位及全部挂单...")
         for contract in target_basket:
             pos = main_client.get_positions(contract)
             if pos is not None and abs(int(pos.get("size", 0))) > 0:
@@ -152,7 +159,7 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
                     direction=direction,
                     qty=qty,
                     pnl=unr_pnl,
-                    reason="a1_legacy_settlement",
+                    reason="legacy_settlement",
                 )
                 st = load_v2_pod_state("n1", contract)
                 st["was_in_position"] = False
@@ -162,26 +169,31 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
                 save_v2_pod_state("n1", contract, st)
                 clear_all_position_state(contract)
                 msg = (
-                    f"🧹 [A1收尾主动平仓] 主账号 {contract} {direction.upper()} {qty}张 已平仓清零\n"
+                    f"🧹 [收尾主动平仓] {pod1_label} {contract} {direction.upper()} {qty}张 已平仓清零\n"
                     f"平仓前浮盈亏: {unr_pnl:+.2f}U | 执行结果: {close_res.get('message', '')}"
                 )
                 print(msg)
                 send_telegram_message(msg)
             else:
-                # Also ensure no stray open orders remain on flat contracts
                 if bool(ENABLE_AUTO_TRADING):
                     try:
                         main_client.cancel_orders(contract=contract)
                         main_client.cancel_price_orders(contract=contract)
                     except Exception:
                         pass
-                print(f"✅ [A1收尾检查] 主账号 {contract} 当前无持仓")
+                print(f"✅ [收尾检查] {pod1_label} {contract} 当前无持仓")
         return
+
+    # Prefetch all 5 symbols' candlesticks & funding rates concurrently in one burst (~1.2s)
+    ctx.prefetch_symbols( list(V2_N1_BASKET) )
+
+    n1_eq_w_pct = 100.0 / max(1, len(V2_N1_BASKET))
+    default_n2_w = 1.0 / max(1, len(V2_N2_BASKET))
 
     for contract in target_basket:
         # 1. Execute Pod 1 (Main Account: N1_CarryXSec)
         print("\n" + "-" * 58)
-        print(f"🧭 [POD 1 | MAIN ACCOUNT | N1_CarryXSec] {contract} (Weight: 20%)")
+        print(f"🧭 [POD 1 | {pod1_label} | N1_CarryXSec] {contract} (Weight: {n1_eq_w_pct:.0f}%)")
         print("-" * 58)
         n1_strategy = PodN1CarryXSecStrategy(main_client, contract, ctx)
         n1_flow = ExecutionFlow(
@@ -191,13 +203,17 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
             state_contract=contract,
         )
         n1_result = n1_flow.execute_strategy_and_trade()
-        _print_and_notify_result(f"Pod1-主账号 {contract}", n1_result)
+        _print_and_notify_result(f"{pod1_label} {contract}", n1_result)
 
-        # 2. Execute Pod 2 (Sub-Account: N2_SafeFund) on Majors (BTC / ETH / SOL)
+        # Immediately refresh live account margin & equity after any executed trade
+        if n1_result.get("trade_executed"):
+            ctx.refresh_accounts()
+
+        # 2. Execute Pod 2 (Sub-Account: N2_SafeFund) on configured Majors
         if contract in V2_N2_BASKET:
-            w_pct = V2_N2_WEIGHTS.get(contract, 0.30) * 100.0
+            w_pct = V2_N2_WEIGHTS.get(contract, default_n2_w) * 100.0
             print("\n" + "-" * 58)
-            print(f"⚡ [POD 2 | SUB ACCOUNT xunxuntj1 | N2_SafeFund] {contract} (Weight: {w_pct:.0f}%)")
+            print(f"⚡ [POD 2 | {pod2_label} | N2_SafeFund] {contract} (Weight: {w_pct:.0f}%)")
             print("-" * 58)
             if sub_client is None:
                 print("⚠️ 未检测到 GATE_SUB_API_KEY / GATE_SUB_API_SECRET，跳过 Pod 2 巡检")
@@ -210,7 +226,9 @@ def _run_v2_dual_pod(main_client: GateClient, env_symbol: str) -> None:
                     state_contract=f"sub_{contract}",
                 )
                 n2_result = n2_flow.execute_strategy_and_trade()
-                _print_and_notify_result(f"Pod2-子账号 {contract}", n2_result)
+                _print_and_notify_result(f"{pod2_label} {contract}", n2_result)
+                if n2_result.get("trade_executed"):
+                    ctx.refresh_accounts()
 
 
 def main():

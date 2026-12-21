@@ -6,21 +6,32 @@
 import sys
 import os
 import json
-from config import GATE_API_KEY, GATE_API_SECRET, PORTFOLIO_BASKET, LEVERAGE
+from config import (
+    GATE_API_KEY,
+    GATE_API_SECRET,
+    LEVERAGE,
+    PORTFOLIO_BASKET,
+    STRATEGY_MODE,
+    V2_N1_BASKET,
+)
 from gate_client import GateClient
 
+
 def sync_all_leverage():
-    print(f"============================================================")
-    print(f"🛡️ 组合杠杆安全配置检修与强制同步 (目标杠杆: {LEVERAGE}x)")
-    print(f"============================================================")
-    
+    target_lev = int(os.environ.get("LEVERAGE", str(LEVERAGE)))
+    print("============================================================")
+    print(f"🛡️ 组合杠杆安全配置检修与强制同步 (目标杠杆: {target_lev}x)")
+    print("============================================================")
+
     if not GATE_API_KEY or not GATE_API_SECRET:
         print("⚠️ 警告：未配置 GATE_API_KEY 或 GATE_API_SECRET，无法连接 Gate.io 实盘 API。")
         return
-        
+
     client = GateClient(GATE_API_KEY, GATE_API_SECRET)
-    
-    for symbol in PORTFOLIO_BASKET:
+    mode = os.environ.get("STRATEGY_MODE", STRATEGY_MODE).strip().lower()
+    active_basket = list(V2_N1_BASKET) if mode == "v2_post_etf" else list(PORTFOLIO_BASKET)
+
+    for symbol in active_basket:
         print(f"\n🔍 检查 [{symbol}] 当前杠杆配置...")
         try:
             pos_detail = client.get_position_detail(symbol)

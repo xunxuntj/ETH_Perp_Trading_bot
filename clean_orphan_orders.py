@@ -6,21 +6,30 @@
 import sys
 import os
 import json
-from config import GATE_API_KEY, GATE_API_SECRET, PORTFOLIO_BASKET
+from config import (
+    GATE_API_KEY,
+    GATE_API_SECRET,
+    PORTFOLIO_BASKET,
+    STRATEGY_MODE,
+    V2_N1_BASKET,
+)
 from gate_client import GateClient
+
 
 def sweep_orphan_orders():
     print("============================================================")
     print("🧹 交易所残留孤立挂单/触发单全面扫描与清理")
     print("============================================================")
-    
+
     if not GATE_API_KEY or not GATE_API_SECRET:
         print("⚠️ 警告：未配置 GATE_API_KEY 或 GATE_API_SECRET，无法连接 Gate.io 实盘 API。")
         return
 
     client = GateClient(GATE_API_KEY, GATE_API_SECRET)
-    
-    for symbol in PORTFOLIO_BASKET:
+    mode = os.environ.get("STRATEGY_MODE", STRATEGY_MODE).strip().lower()
+    active_basket = list(V2_N1_BASKET) if mode == "v2_post_etf" else list(PORTFOLIO_BASKET)
+
+    for symbol in active_basket:
         print(f"\n🔍 检查 [{symbol}] 持仓与挂单状态...")
         try:
             position = client.get_positions(symbol)

@@ -2,7 +2,8 @@ import os
 import json
 import pandas as pd
 
-RESULTS_DIR = r"c:\Users\Jason Zhang\OneDrive\6Career\100KProject\CryptoTrading\ETH_Perp_Trading_Bot\ETH_Perp_Trading_bot\backtest\results"
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESULTS_DIR = os.path.join(PROJECT_ROOT, "backtest", "results")
 filepath = os.path.join(RESULTS_DIR, "optimal_5y_portfolio.json")
 
 if not os.path.exists(filepath):
