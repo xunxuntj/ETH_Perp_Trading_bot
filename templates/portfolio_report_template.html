@@ -35,7 +35,6 @@
             color: #ffffff;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         }
-        /* 隐藏滚动条 */
         ::-webkit-scrollbar {
             width: 6px;
             height: 6px;
@@ -56,21 +55,20 @@
 </head>
 <body class="min-h-screen flex flex-col">
     <!-- 顶部导航栏 -->
-    <header class="border-b border-gray-800 bg-brand-card px-6 py-4 flex items-center justify-between">
+    <header class="border-b border-gray-800 bg-brand-card px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div class="flex items-center space-x-3">
             <span class="text-2xl">📊</span>
             <div>
-                <h1 class="text-lg font-bold tracking-wider text-white">Gate.io V1 Post-ETF 多资产组合评估报告</h1>
-                <p class="text-xs text-brand-textMuted">整合 BTC, ETH, SOL, DOGE 实盘平仓记录，多维度深度解析量化策略组合表现</p>
+                <h1 id="reportHeaderTitle" class="text-lg font-bold tracking-wider text-white">Gate.io V2 Post-ETF 双核组合评估报告</h1>
+                <p id="reportHeaderSubtitle" class="text-xs text-brand-textMuted">整合多资产实盘平仓与在途持仓记录，多维度深度解析量化策略组合表现</p>
             </div>
         </div>
         <div class="flex items-center space-x-2">
             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/20">
                 <span class="w-1.5 h-1.5 mr-1.5 bg-green-400 rounded-full animate-ping"></span>
-                实盘四币组合数据已合并
+                <span id="reportHeaderBadge">实盘多资产数据已合并</span>
             </span>
         </div>
-
     </header>
 
     <!-- 主体内容 -->
@@ -81,14 +79,10 @@
                 <h3 class="text-sm font-semibold text-brand-textMuted uppercase tracking-wider mb-3">📋 组合基本信息</h3>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-xs text-brand-textMuted mb-1">评估标的</label>
-                        <div class="grid grid-cols-2 gap-1.5">
-                            <span class="text-center bg-amber-500/10 border border-amber-500/20 rounded py-1 px-1 text-xs font-bold text-amber-500">BTC (45%)</span>
-                            <span class="text-center bg-indigo-500/10 border border-indigo-500/20 rounded py-1 px-1 text-xs font-bold text-indigo-400">ETH (10%)</span>
-                            <span class="text-center bg-purple-500/10 border border-purple-500/20 rounded py-1 px-1 text-xs font-bold text-purple-400">SOL (35%)</span>
-                            <span class="text-center bg-yellow-500/10 border border-yellow-500/20 rounded py-1 px-1 text-xs font-bold text-yellow-400">DOGE (10%)</span>
+                        <label class="block text-xs text-brand-textMuted mb-1">评估标的与权重分配</label>
+                        <div id="sidebarBasketBadges" class="grid grid-cols-2 gap-1.5">
+                            <!-- 动态渲染标的与权重徽章 -->
                         </div>
-
                     </div>
                     <div>
                         <label class="block text-xs text-brand-textMuted mb-1">评估时长</label>
@@ -114,19 +108,29 @@
             <hr class="border-gray-800">
 
             <div class="text-xs text-brand-textMuted leading-relaxed space-y-2">
-                <p>⚠️ **提示**：本报告为自包含的交互式 HTML，由 GitHub Actions 实盘抓取生成，已离线嵌入全部图表数据，可安全转发或保存。</p>
+                <p>⚠️ 提示：本报告为自包含交互式 HTML，由 GitHub Actions 实盘抓取生成，已离线嵌入全部图表与审计数据，可安全在本地浏览器查看或存档。</p>
             </div>
         </aside>
 
         <!-- 主展示区 -->
         <main class="flex-1 p-6 space-y-6 overflow-y-auto">
-            
+
+            <!-- 🏦 实时账户权益与在途持仓面板 -->
+            <div id="liveAccountPanel" class="bg-brand-card rounded-lg p-5 border border-gray-800 space-y-3" style="display: none;">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <h3 class="text-sm font-semibold text-brand-textMuted uppercase tracking-wider">🏦 实时双账户权益与在途持仓快照</h3>
+                    <span id="cbBufferBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded bg-brand-primary/10 text-brand-primary border border-brand-primary/20">---</span>
+                </div>
+                <div id="liveAccountSplit" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+                <div id="liveOpenPositionsBox" class="pt-2 border-t border-gray-800 text-xs text-gray-300"></div>
+            </div>
+
             <!-- Combined Portfolio KPI Cards -->
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <!-- KPI 1 -->
                 <div class="bg-brand-card rounded-lg p-5 border-l-4 border-brand-primary shadow-lg flex flex-col justify-between">
                     <div>
-                        <div class="text-xs text-brand-textMuted font-medium">账户组合累计净利润</div>
+                        <div class="text-xs text-brand-textMuted font-medium">已平仓累计净利润</div>
                         <div id="kpiNetProfit" class="text-2xl font-bold mt-2 text-white">0.00 U</div>
                     </div>
                     <div class="mt-2 space-y-1">
@@ -171,188 +175,54 @@
                     <div class="bg-brand-bg rounded p-4 border border-gray-800/80">
                         <div class="text-xs text-brand-textMuted">总滑点损耗 (Total Slippage Tax)</div>
                         <div id="auditSlippage" class="text-xl font-bold mt-1 text-red-400">0.00 U</div>
-                        <div id="auditSlippageTicks" class="text-xs text-brand-textMuted mt-1">BTC 平均: 0.0 Ticks | ETH 平均: 0.0 Ticks</div>
+                        <div id="auditSlippageTicks" class="text-xs text-brand-textMuted mt-1">---</div>
                     </div>
                     <div class="bg-brand-bg rounded p-4 border border-gray-800/80">
-                        <div class="text-xs text-brand-textMuted">累计资金费支出 (Total Funding Fees)</div>
+                        <div class="text-xs text-brand-textMuted">累计资金费净额 (Net Funding Fees)</div>
                         <div id="auditFunding" class="text-xl font-bold mt-1 text-red-400">0.00 U</div>
-                        <div id="auditFundingBreakdown" class="text-xs text-brand-textMuted mt-1">BTC: 0.00 U | ETH: 0.00 U</div>
+                        <div id="auditFundingBreakdown" class="text-xs text-brand-textMuted mt-1">---</div>
                     </div>
                     <div class="bg-brand-bg rounded p-4 border border-gray-800/80">
-                        <div class="text-xs text-brand-textMuted">组合摩擦损耗比 (Friction ratio)</div>
+                        <div class="text-xs text-brand-textMuted">组合摩擦损耗比 (Friction Ratio)</div>
                         <div id="auditTotalFriction" class="text-xl font-bold mt-1 text-red-400">0.00 U</div>
-                        <div id="auditFrictionPct" class="text-xs text-brand-textMuted mt-1">占总收益损耗比: 0.0%</div>
+                        <div id="auditFrictionPct" class="text-xs text-brand-textMuted mt-1">占组合毛利润百分比: 0.0%</div>
                     </div>
                 </div>
             </div>
 
-            <!-- 📊 资产拆分对比分析 (Asset Breakdown & Side-by-Side Comparison) -->
+            <!-- 📊 资产拆分对比分析 (动态支持 4 币 / 5 币及任意标的篮子) -->
             <div class="bg-brand-card rounded-lg p-5 border border-gray-800">
                 <h3 class="text-sm font-semibold text-brand-textMuted uppercase tracking-wider mb-4">📊 资产拆分对比分析 (Asset Breakdown)</h3>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
-                        <thead class="text-xs uppercase bg-brand-bg text-brand-textMuted border-b border-gray-800">
-                            <tr>
-                                <th class="px-4 py-3">评估特征 (Features)</th>
-                                <th class="px-4 py-3 text-amber-500 font-bold">BTC_USDT (45%)</th>
-                                <th class="px-4 py-3 text-indigo-400 font-bold">ETH_USDT (10%)</th>
-                                <th class="px-4 py-3 text-purple-400 font-bold">SOL_USDT (35%)</th>
-                                <th class="px-4 py-3 text-yellow-400 font-bold">DOGE_USDT (10%)</th>
-                                <th class="px-4 py-3 text-brand-primary font-bold">COMBINED (组合)</th>
-                            </tr>
+                        <thead id="assetBreakdownThead" class="text-xs uppercase bg-brand-bg text-brand-textMuted border-b border-gray-800">
                         </thead>
-                        <tbody class="divide-y divide-gray-800 text-gray-300">
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">累计净利润 (Net Profit)</td>
-                                <td id="btcNetProfit" class="px-4 py-3 font-semibold">---</td>
-                                <td id="ethNetProfit" class="px-4 py-3 font-semibold">---</td>
-                                <td id="solNetProfit" class="px-4 py-3 font-semibold">---</td>
-                                <td id="dogeNetProfit" class="px-4 py-3 font-semibold">---</td>
-                                <td id="combNetProfitVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">总交易笔数 (Trades)</td>
-                                <td id="btcTrades" class="px-4 py-3">---</td>
-                                <td id="ethTrades" class="px-4 py-3">---</td>
-                                <td id="solTrades" class="px-4 py-3">---</td>
-                                <td id="dogeTrades" class="px-4 py-3">---</td>
-                                <td id="combTrades" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">胜率 (Win Rate)</td>
-                                <td id="btcWinRate" class="px-4 py-3">---</td>
-                                <td id="ethWinRate" class="px-4 py-3">---</td>
-                                <td id="solWinRate" class="px-4 py-3">---</td>
-                                <td id="dogeWinRate" class="px-4 py-3">---</td>
-                                <td id="combWinRateVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">盈亏比 (Avg Win/Loss)</td>
-                                <td id="btcWL" class="px-4 py-3">---</td>
-                                <td id="ethWL" class="px-4 py-3">---</td>
-                                <td id="solWL" class="px-4 py-3">---</td>
-                                <td id="dogeWL" class="px-4 py-3">---</td>
-                                <td id="combWL" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">获利因子 (Profit Factor)</td>
-                                <td id="btcPF" class="px-4 py-3">---</td>
-                                <td id="ethPF" class="px-4 py-3">---</td>
-                                <td id="solPF" class="px-4 py-3">---</td>
-                                <td id="dogePF" class="px-4 py-3">---</td>
-                                <td id="combPFVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">最大单笔盈/亏</td>
-                                <td id="btcMaxWinLoss" class="px-4 py-3">---</td>
-                                <td id="ethMaxWinLoss" class="px-4 py-3">---</td>
-                                <td id="solMaxWinLoss" class="px-4 py-3">---</td>
-                                <td id="dogeMaxWinLoss" class="px-4 py-3">---</td>
-                                <td id="combMaxWinLoss" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">最大连亏次数 (Max Streak)</td>
-                                <td id="btcMaxStreak" class="px-4 py-3">---</td>
-                                <td id="ethMaxStreak" class="px-4 py-3">---</td>
-                                <td id="solMaxStreak" class="px-4 py-3">---</td>
-                                <td id="dogeMaxStreak" class="px-4 py-3">---</td>
-                                <td id="combMaxStreakVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">平均滑点 (Avg Slippage)</td>
-                                <td id="btcSlippage" class="px-4 py-3">---</td>
-                                <td id="ethSlippage" class="px-4 py-3">---</td>
-                                <td id="solSlippage" class="px-4 py-3">---</td>
-                                <td id="dogeSlippage" class="px-4 py-3">---</td>
-                                <td id="combSlippageVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">累计资金费 (Funding Fees)</td>
-                                <td id="btcFundingVal" class="px-4 py-3">---</td>
-                                <td id="ethFundingVal" class="px-4 py-3">---</td>
-                                <td id="solFundingVal" class="px-4 py-3">---</td>
-                                <td id="dogeFundingVal" class="px-4 py-3">---</td>
-                                <td id="combFundingVal" class="px-4 py-3 font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
-                            <tr class="hover:bg-brand-bg/30">
-                                <td class="px-4 py-3 font-medium">平均盈/亏持仓时间</td>
-                                <td id="btcHoldDur" class="px-4 py-3 text-xs">---</td>
-                                <td id="ethHoldDur" class="px-4 py-3 text-xs">---</td>
-                                <td id="solHoldDur" class="px-4 py-3 text-xs">---</td>
-                                <td id="dogeHoldDur" class="px-4 py-3 text-xs">---</td>
-                                <td id="combHoldDur" class="px-4 py-3 text-xs font-bold text-white bg-brand-primary/10">---</td>
-                            </tr>
+                        <tbody id="assetBreakdownTbody" class="divide-y divide-gray-800 text-gray-300">
                         </tbody>
                     </table>
                 </div>
-
             </div>
 
             <!-- 图表与曲线特征 -->
             <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 <!-- 多曲线折线图 -->
                 <div class="xl:col-span-2 bg-brand-card rounded-lg p-5 border border-gray-800">
-                    <h3 class="text-base font-bold text-white mb-4">📈 累计净盈亏曲线图 (Portfolio vs. BTC vs. ETH)</h3>
+                    <h3 class="text-base font-bold text-white mb-4">📈 累计净盈亏曲线图 (Portfolio &amp; Per-Asset Contribution)</h3>
                     <div class="h-96 relative">
                         <canvas id="portfolioChart"></canvas>
                     </div>
                 </div>
-                <!-- 资产贡献雷达/饼图，或多空类型分布 -->
+                <!-- 各标的多空平仓分布 -->
                 <div class="bg-brand-card rounded-lg p-5 border border-gray-800 flex flex-col justify-between">
                     <div>
-                        <h3 class="text-base font-bold text-white mb-4">💡 组合多空交易类型分布</h3>
-                        <div class="space-y-6">
-                            <div>
-                                <div class="text-xs text-brand-btc font-bold mb-2">BTC_USDT 多空比例</div>
-                                <div class="flex items-center space-x-4">
-                                    <div class="flex-1">
-                                        <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
-                                            <span>平多仓</span>
-                                            <span id="btcLongText">0 次</span>
-                                        </div>
-                                        <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
-                                            <div id="btcLongBar" class="bg-brand-primary h-full" style="width: 0%"></div>
-                                        </div>
-                                    </div>
-                                    <div class="flex-1">
-                                        <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
-                                            <span>平空仓</span>
-                                            <span id="btcShortText">0 次</span>
-                                        </div>
-                                        <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
-                                            <div id="btcShortBar" class="bg-brand-danger h-full" style="width: 0%"></div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div>
-                                <div class="text-xs text-brand-eth font-bold mb-2">ETH_USDT 多空比例</div>
-                                <div class="flex items-center space-x-4">
-                                    <div class="flex-1">
-                                        <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
-                                            <span>平多仓</span>
-                                            <span id="ethLongText">0 次</span>
-                                        </div>
-                                        <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
-                                            <div id="ethLongBar" class="bg-brand-primary h-full" style="width: 0%"></div>
-                                        </div>
-                                    </div>
-                                    <div class="flex-1">
-                                        <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
-                                            <span>平空仓</span>
-                                            <span id="ethShortText">0 次</span>
-                                        </div>
-                                        <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
-                                            <div id="ethShortBar" class="bg-brand-danger h-full" style="width: 0%"></div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                        <h3 class="text-base font-bold text-white mb-4">💡 各标的多空交易分布</h3>
+                        <div id="longShortRatioList" class="space-y-4">
+                            <!-- 动态渲染全部篮子币种多空比例 -->
                         </div>
                     </div>
                     <div class="mt-6 pt-4 border-t border-gray-800 text-xs text-brand-textMuted leading-relaxed">
                         <div class="font-bold text-white mb-1">💡 组合资产收益配比</div>
-                        <p>该板块揭示不同交易资产在当前趋势周期下的获利和避险贡献。如果某一币种亏损偏离过大，建议调整该标的环境变量配置。</p>
+                        <p>该板块展示全部组合标的在统计周期内的多空分布与收益归因（[Sub-N2] 代表子账号资金费反转单，其余为主账号截面趋势单）。</p>
                     </div>
                 </div>
             </div>
@@ -363,9 +233,7 @@
                 <div class="prose prose-invert max-w-none text-sm text-gray-300 space-y-4">
                     <div>
                         <h4 class="text-base font-semibold text-brand-primary mb-2">📊 组合评估诊断报告 (规则引擎)</h4>
-                        <p id="ruleEngineReport">
-                            加载中...
-                        </p>
+                        <p id="ruleEngineReport">加载中...</p>
                     </div>
                     <div class="border-t border-gray-800 pt-4">
                         <h4 class="text-base font-semibold text-brand-primary mb-2">🛡️ 风控与诊断建议</h4>
@@ -374,10 +242,8 @@
                         </ul>
                     </div>
                     <div id="aiReportBox" class="border-t border-gray-800 pt-4" style="display: none;">
-                        <h4 class="text-base font-semibold text-purple-400 mb-2">🤖 AI 智能诊断 (大模型双币资产深度联合分析)</h4>
-                        <p id="aiReportText" class="italic text-gray-400 leading-relaxed font-sans">
-                            未启用 AI 分析。
-                        </p>
+                        <h4 class="text-base font-semibold text-purple-400 mb-2">🤖 AI 智能诊断 (多资产联合分析)</h4>
+                        <p id="aiReportText" class="italic text-gray-400 leading-relaxed font-sans">未启用 AI 分析。</p>
                     </div>
                 </div>
             </div>
@@ -386,14 +252,9 @@
             <div class="bg-brand-card rounded-lg p-5 border border-gray-800">
                 <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-4">
                     <h3 class="text-base font-bold text-white">🗂️ 组合平仓交易历史明细 (审计流)</h3>
-                    <div class="flex bg-brand-bg p-1 rounded border border-gray-800 space-x-1">
-                        <button onclick="filterTrades('ALL')" id="tabBtnALL" class="tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all active">全部</button>
-                        <button onclick="filterTrades('BTC_USDT')" id="tabBtnBTC" class="tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all text-brand-textMuted">BTC</button>
-                        <button onclick="filterTrades('ETH_USDT')" id="tabBtnETH" class="tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all text-brand-textMuted">ETH</button>
-                        <button onclick="filterTrades('SOL_USDT')" id="tabBtnSOL" class="tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all text-brand-textMuted">SOL</button>
-                        <button onclick="filterTrades('DOGE_USDT')" id="tabBtnDOGE" class="tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all text-brand-textMuted">DOGE</button>
+                    <div id="tradeFilterTabs" class="flex flex-wrap bg-brand-bg p-1 rounded border border-gray-800 gap-1">
+                        <!-- 动态渲染过滤器按钮 -->
                     </div>
-
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
@@ -409,11 +270,10 @@
                                 <th class="px-4 py-3">手续费(U)</th>
                                 <th class="px-4 py-3 text-right">净盈亏(U)</th>
                                 <th class="px-4 py-3 text-right">R 倍数</th>
-                                <th class="px-4 py-3">订单备注/版本</th>
+                                <th class="px-4 py-3">订单备注/引擎</th>
                             </tr>
                         </thead>
                         <tbody id="tradesTableBody" class="divide-y divide-gray-800 text-gray-300">
-                            <!-- 数据行动态渲染 -->
                         </tbody>
                     </table>
                 </div>
@@ -423,30 +283,41 @@
 
     <!-- 页脚 -->
     <footer class="border-t border-gray-800 bg-brand-card/30 text-center py-4 text-xs text-brand-textMuted">
-        &copy; 2026 ETH Perp Trading Bot Portfolio Strategy Evaluator. 本报告基于 Gate.io 组合平仓数据自动生成。
+        &copy; 2026 Perp Trading Bot Portfolio Strategy Evaluator. 本报告基于 Gate.io 实盘账户与平仓数据自动生成。
     </footer>
 
     <!-- 图表交互 JS 脚本 -->
     <script>
-        // 占位符：由 python 代码在生成时做字符串替换为实际的 JSON 对象
         const reportData = __PORTFOLIO_REPORT_DATA_PLACEHOLDER__;
 
         let myChart = null;
         let activeFilter = 'ALL';
 
-        // 初始化图表数据
+        const SYMBOL_THEME = {
+            'BTC_USDT':  { hex: '#f7931a', text: 'text-amber-500',  badge: 'bg-amber-500/10 text-amber-500 border-amber-500/20' },
+            'ETH_USDT':  { hex: '#627eea', text: 'text-indigo-400', badge: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' },
+            'SOL_USDT':  { hex: '#a855f7', text: 'text-purple-400', badge: 'bg-purple-500/10 text-purple-400 border-purple-500/20' },
+            'DOGE_USDT': { hex: '#eab308', text: 'text-yellow-400', badge: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20' },
+            'LINK_USDT': { hex: '#38bdf8', text: 'text-sky-400',    badge: 'bg-sky-500/10 text-sky-400 border-sky-500/20' }
+        };
+
+        function getSymbolTheme(sym) {
+            return SYMBOL_THEME[sym] || { hex: '#8a99ad', text: 'text-gray-300', badge: 'bg-gray-500/10 text-gray-400 border-gray-500/20' };
+        }
+
+        function formatPrice(sym, val) {
+            if (val === undefined || val === null || val <= 0) return '---';
+            if (sym === 'BTC_USDT') return Number(val).toFixed(1);
+            if (sym === 'DOGE_USDT') return Number(val).toFixed(5);
+            if (sym === 'LINK_USDT') return Number(val).toFixed(3);
+            return Number(val).toFixed(2);
+        }
+
         function initChart(labels, combData, assetChartData) {
             const ctx = document.getElementById('portfolioChart').getContext('2d');
             if (myChart) {
                 myChart.destroy();
             }
-
-            const colors = {
-                'BTC_USDT': '#f7931a',
-                'ETH_USDT': '#627eea',
-                'SOL_USDT': '#a855f7',
-                'DOGE_USDT': '#eab308'
-            };
 
             const datasets = [
                 {
@@ -465,7 +336,7 @@
 
             if (assetChartData) {
                 for (const [sym, dataArr] of Object.entries(assetChartData)) {
-                    const color = colors[sym] || '#8a99ad';
+                    const color = getSymbolTheme(sym).hex;
                     const name = sym.split('_')[0];
                     datasets.push({
                         label: `${name} 贡献额 (USDT)`,
@@ -485,45 +356,26 @@
 
             myChart = new Chart(ctx, {
                 type: 'line',
-                data: {
-                    labels: labels,
-                    datasets: datasets
-                },
+                data: { labels: labels, datasets: datasets },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
                         legend: {
                             display: true,
-                            labels: {
-                                color: '#8a99ad',
-                                font: {
-                                    size: 11
-                                }
-                            }
+                            labels: { color: '#8a99ad', font: { size: 11 } }
                         }
                     },
                     scales: {
                         x: {
-                            grid: {
-                                color: '#232733'
-                            },
-                            ticks: {
-                                color: '#8a99ad',
-                                font: {
-                                    size: 10
-                                }
-                            }
+                            grid: { color: '#232733' },
+                            ticks: { color: '#8a99ad', font: { size: 10 } }
                         },
                         y: {
-                            grid: {
-                                color: '#232733'
-                            },
+                            grid: { color: '#232733' },
                             ticks: {
                                 color: '#8a99ad',
-                                callback: function(value) {
-                                    return value + ' U';
-                                }
+                                callback: function(value) { return value + ' U'; }
                             }
                         }
                     }
@@ -531,75 +383,52 @@
             });
         }
 
-        // 切换交易对明细过滤器
         function filterTrades(filter) {
             activeFilter = filter;
-            
             document.querySelectorAll('.tab-btn').forEach(btn => {
-                btn.classList.remove('active');
-                btn.classList.add('text-brand-textMuted');
+                const isMatch = btn.getAttribute('data-filter') === filter;
+                if (isMatch) {
+                    btn.classList.add('active');
+                    btn.classList.remove('text-brand-textMuted');
+                } else {
+                    btn.classList.remove('active');
+                    btn.classList.add('text-brand-textMuted');
+                }
             });
-            
-            const btnMap = {
-                'ALL': 'tabBtnALL',
-                'BTC_USDT': 'tabBtnBTC',
-                'ETH_USDT': 'tabBtnETH',
-                'SOL_USDT': 'tabBtnSOL',
-                'DOGE_USDT': 'tabBtnDOGE'
-            };
-            const targetId = btnMap[filter];
-            if (targetId && document.getElementById(targetId)) {
-                document.getElementById(targetId).classList.add('active');
-                document.getElementById(targetId).classList.remove('text-brand-textMuted');
-            }
-            
             renderTradesTable();
         }
 
-        // 渲染交易明细表格
         function renderTradesTable() {
             const tableBody = document.getElementById('tradesTableBody');
             tableBody.innerHTML = '';
-            
+
             let filtered = reportData.trades || [];
             if (activeFilter !== 'ALL') {
                 filtered = filtered.filter(t => t.symbol === activeFilter);
             }
-            
+
             if (filtered.length > 0) {
                 filtered.forEach(item => {
                     const tr = document.createElement('tr');
                     tr.className = "hover:bg-brand-bg/50";
-                    
+
                     const isWin = item.net_pnl > 0;
                     const dirText = item.side === 'long' ? 'Sell (平多)' : item.side === 'short' ? 'Buy (平空)' : item.side;
                     const dirColor = item.side === 'long' ? 'text-brand-danger' : item.side === 'short' ? 'text-brand-primary' : 'text-white';
                     const netColor = isWin ? 'text-brand-primary' : 'text-brand-danger';
-                    
-                    const pnlSign = item.pnl > 0 ? "+" : "";
                     const netPnlSign = item.net_pnl > 0 ? "+" : "";
 
-                    // R 倍数高亮
                     const rVal = item.r_multiple || 0;
                     const rSign = rVal > 0 ? "+" : "";
                     const rColor = rVal > 0 ? 'text-brand-primary' : rVal < 0 ? 'text-brand-danger' : 'text-white';
 
-                    // 标的徽章样式
-                    const badgeStyles = {
-                        'BTC_USDT': 'bg-amber-500/10 text-amber-500 border-amber-500/20',
-                        'ETH_USDT': 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
-                        'SOL_USDT': 'bg-purple-500/10 text-purple-400 border-purple-500/20',
-                        'DOGE_USDT': 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
-                    };
                     const symName = item.symbol ? item.symbol.split('_')[0] : '---';
-                    const bClass = badgeStyles[item.symbol] || 'bg-gray-500/10 text-gray-400 border-gray-500/20';
+                    const bClass = getSymbolTheme(item.symbol).badge;
                     const symBadge = `<span class="px-2 py-0.5 rounded text-xs font-bold border ${bClass}">${symName}</span>`;
 
-                    const isBTC = item.symbol === 'BTC_USDT';
-                    const isDOGE = item.symbol === 'DOGE_USDT';
-                    const sizeVal = (item.size !== undefined && item.size !== null) ? item.size : 0;
-                    const entryPriceVal = (item.entry_price !== undefined && item.entry_price !== null) ? item.entry_price.toFixed(isBTC ? 1 : (isDOGE ? 5 : 2)) : '---';
-                    const closePriceVal = (item.close_price !== undefined && item.close_price !== null) ? item.close_price.toFixed(isBTC ? 1 : (isDOGE ? 5 : 2)) : '---';
+                    const sizeVal = (item.size !== undefined && item.size !== null && item.size > 0) ? item.size : '---';
+                    const entryPriceVal = formatPrice(item.symbol, item.entry_price);
+                    const closePriceVal = formatPrice(item.symbol, item.close_price);
 
                     tr.innerHTML = `
                         <td class="px-4 py-3">${item.datetime}</td>
@@ -609,9 +438,9 @@
                         <td class="px-4 py-3">${entryPriceVal}</td>
                         <td class="px-4 py-3">${closePriceVal}</td>
                         <td class="px-4 py-3">${item.duration_str || '---'}</td>
-                        <td class="px-4 py-3">${item.fee.toFixed(2)}</td>
-                        <td class="px-4 py-3 text-right ${netColor} font-bold">${netPnlSign}${item.net_pnl.toFixed(2)}</td>
-                        <td class="px-4 py-3 text-right ${rColor} font-semibold">${rSign}${rVal.toFixed(2)}R</td>
+                        <td class="px-4 py-3">${Number(item.fee || 0).toFixed(2)}</td>
+                        <td class="px-4 py-3 text-right ${netColor} font-bold">${netPnlSign}${Number(item.net_pnl || 0).toFixed(2)}</td>
+                        <td class="px-4 py-3 text-right ${rColor} font-semibold">${rSign}${Number(rVal).toFixed(2)}R</td>
                         <td class="px-4 py-3 text-xs text-gray-400">${item.text || ''}</td>
                     `;
                     tableBody.appendChild(tr);
@@ -621,37 +450,231 @@
             }
         }
 
-        // 更新界面数据
-        function renderDashboard() {
-            if (!reportData) {
-                console.error("No report data loaded");
-                return;
-            }
+        function renderDynamicSections(basket, weightLabels, statsObj, wl_str, pf_str) {
+            // 1. Sidebar basket badges
+            const badgeBox = document.getElementById('sidebarBasketBadges');
+            badgeBox.innerHTML = '';
+            basket.forEach(sym => {
+                const name = sym.split('_')[0];
+                const wLabel = weightLabels[sym] || '';
+                const theme = getSymbolTheme(sym);
+                const span = document.createElement('span');
+                span.className = `text-center border rounded py-1 px-1 text-[11px] font-bold ${theme.badge}`;
+                span.innerText = wLabel ? `${name} (${wLabel})` : name;
+                badgeBox.appendChild(span);
+            });
 
-            // 1. 更新基本信息
+            // 2. Trade filter tabs
+            const tabsBox = document.getElementById('tradeFilterTabs');
+            tabsBox.innerHTML = '';
+            const allBtn = document.createElement('button');
+            allBtn.className = 'tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all active';
+            allBtn.setAttribute('data-filter', 'ALL');
+            allBtn.onclick = () => filterTrades('ALL');
+            allBtn.innerText = '全部';
+            tabsBox.appendChild(allBtn);
+
+            basket.forEach(sym => {
+                const name = sym.split('_')[0];
+                const btn = document.createElement('button');
+                btn.className = 'tab-btn px-2.5 py-1 rounded text-xs font-semibold hover:text-white transition-all text-brand-textMuted';
+                btn.setAttribute('data-filter', sym);
+                btn.onclick = () => filterTrades(sym);
+                btn.innerText = name;
+                tabsBox.appendChild(btn);
+            });
+
+            // 3. Asset breakdown comparison table
+            const thead = document.getElementById('assetBreakdownThead');
+            const tbody = document.getElementById('assetBreakdownTbody');
+            let headHtml = `<tr><th class="px-4 py-3">评估特征 (Features)</th>`;
+            basket.forEach(sym => {
+                const wLabel = weightLabels[sym] ? ` (${weightLabels[sym]})` : '';
+                headHtml += `<th class="px-4 py-3 ${getSymbolTheme(sym).text} font-bold">${sym}${wLabel}</th>`;
+            });
+            headHtml += `<th class="px-4 py-3 text-brand-primary font-bold">COMBINED (组合)</th></tr>`;
+            thead.innerHTML = headHtml;
+
+            const combPrefix = reportData.total_pnl >= 0 ? "+" : "";
+            const combColor = reportData.total_pnl >= 0 ? "text-brand-primary" : "text-brand-danger";
+            const maxWin_c = (reportData.trades || []).reduce((max, t) => t.net_pnl > max ? t.net_pnl : max, 0);
+            const maxLoss_c = (reportData.trades || []).reduce((min, t) => t.net_pnl < min ? t.net_pnl : min, 0);
+
+            const rowsSpec = [
+                {
+                    label: '累计净利润 (Net Profit)',
+                    cell: st => {
+                        const p = st.total_pnl || 0;
+                        const s = p >= 0 ? '+' : '';
+                        const c = p >= 0 ? 'text-brand-primary' : 'text-brand-danger';
+                        return `<span class="${c} font-semibold">${s}${p.toFixed(2)} U</span>`;
+                    },
+                    comb: `<span class="${combColor}">${combPrefix}${reportData.total_pnl.toFixed(2)} U</span>`
+                },
+                {
+                    label: '总交易笔数 (Trades)',
+                    cell: st => `${st.total_trades || 0} (赢 ${st.win_count || 0} | 输 ${st.loss_count || 0})`,
+                    comb: `${reportData.total_trades} (赢 ${reportData.win_count} | 输 ${reportData.loss_count})`
+                },
+                {
+                    label: '胜率 (Win Rate)',
+                    cell: st => `${((st.win_rate || 0) * 100).toFixed(1)}%`,
+                    comb: `${(reportData.win_rate * 100).toFixed(1)}%`
+                },
+                {
+                    label: '盈亏比 (Avg Win/Loss)',
+                    cell: st => (st.ratio_avg_win_loss === null || st.ratio_avg_win_loss === Infinity) ? '∞' : Number(st.ratio_avg_win_loss || 0).toFixed(2),
+                    comb: wl_str
+                },
+                {
+                    label: '获利因子 (Profit Factor)',
+                    cell: st => (st.profit_factor === null || st.profit_factor === Infinity) ? '∞' : Number(st.profit_factor || 0).toFixed(2),
+                    comb: pf_str
+                },
+                {
+                    label: '最大单笔盈/亏',
+                    cell: st => `赢: +${Number(st.max_win || 0).toFixed(2)} U<br>亏: ${Number(st.max_loss || 0).toFixed(2)} U`,
+                    comb: `赢: +${maxWin_c.toFixed(2)} U<br>亏: ${maxLoss_c.toFixed(2)} U`
+                },
+                {
+                    label: '最大连亏次数 (Max Streak)',
+                    cell: st => `${st.max_losing_streak || 0} 连亏`,
+                    comb: `${reportData.max_losing_streak} 连亏`
+                },
+                {
+                    label: '滑点损耗 (Slippage)',
+                    cell: st => `${Number(st.total_slippage_tax || 0).toFixed(2)} U (${Number(st.avg_slippage_ticks || 0).toFixed(1)} Ticks)`,
+                    comb: `${reportData.total_slippage_tax.toFixed(2)} U`
+                },
+                {
+                    label: '累计资金费 (Funding Fees)',
+                    cell: st => `${Number(st.total_funding_fee || 0).toFixed(2)} U`,
+                    comb: `${reportData.total_funding_fee.toFixed(2)} U`
+                },
+                {
+                    label: '平均盈/亏持仓时间',
+                    cell: st => `<span class="text-xs">赢: ${st.avg_win_hold_str || 'N/A'}<br>输: ${st.avg_loss_hold_str || 'N/A'}</span>`,
+                    comb: `<span class="text-xs">赢: ${reportData.avg_win_hold_str || 'N/A'}<br>输: ${reportData.avg_loss_hold_str || 'N/A'}</span>`
+                }
+            ];
+
+            tbody.innerHTML = rowsSpec.map(spec => {
+                let cells = `<td class="px-4 py-3 font-medium">${spec.label}</td>`;
+                basket.forEach(sym => {
+                    const st = statsObj[sym] || {};
+                    cells += `<td class="px-4 py-3">${spec.cell(st)}</td>`;
+                });
+                cells += `<td class="px-4 py-3 font-bold text-white bg-brand-primary/10">${spec.comb}</td>`;
+                return `<tr class="hover:bg-brand-bg/30">${cells}</tr>`;
+            }).join('');
+
+            // 4. Long/Short ratio bars for all basket symbols
+            const lsBox = document.getElementById('longShortRatioList');
+            lsBox.innerHTML = basket.map(sym => {
+                const st = statsObj[sym] || {};
+                const lCnt = st.long_count || 0;
+                const sCnt = st.short_count || 0;
+                const tot = Math.max(1, lCnt + sCnt);
+                const lPct = ((lCnt / tot) * 100).toFixed(0);
+                const sPct = ((sCnt / tot) * 100).toFixed(0);
+                return `
+                    <div>
+                        <div class="text-xs ${getSymbolTheme(sym).text} font-bold mb-1.5">${sym} 多空比例</div>
+                        <div class="flex items-center space-x-4">
+                            <div class="flex-1">
+                                <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
+                                    <span>做多平仓</span><span>${lCnt} 次</span>
+                                </div>
+                                <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
+                                    <div class="bg-brand-primary h-full" style="width: ${lCnt > 0 ? lPct : 0}%"></div>
+                                </div>
+                            </div>
+                            <div class="flex-1">
+                                <div class="flex justify-between text-xs mb-1 text-brand-textMuted">
+                                    <span>做空平仓</span><span>${sCnt} 次</span>
+                                </div>
+                                <div class="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
+                                    <div class="bg-brand-danger h-full" style="width: ${sCnt > 0 ? sPct : 0}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderDashboard() {
+            if (!reportData) return;
+
+            if (reportData.strategy_title) document.getElementById('reportHeaderTitle').innerText = reportData.strategy_title;
+            if (reportData.strategy_subtitle) document.getElementById('reportHeaderSubtitle').innerText = reportData.strategy_subtitle;
+            if (reportData.header_badge) document.getElementById('reportHeaderBadge').innerText = reportData.header_badge;
+
             document.getElementById('infoDuration').innerText = reportData.days + " 天";
             document.getElementById('infoDateRange').innerText = reportData.start_date + " ~ " + reportData.end_date;
             document.getElementById('infoGenTime').innerText = reportData.generation_time;
 
-            // 2. 更新组合核心 KPI
+            // Live Account & Open Positions Panel
+            if (reportData.account_summary) {
+                const acct = reportData.account_summary;
+                document.getElementById('liveAccountPanel').style.display = 'block';
+                const bufSign = acct.cb_buffer >= 0 ? '+' : '';
+                const cbBadge = document.getElementById('cbBufferBadge');
+                cbBadge.innerText = `熔断线 ${Number(acct.cb_floor).toFixed(0)} U | 安全缓冲 ${bufSign}${Number(acct.cb_buffer).toFixed(2)} U`;
+                if (acct.cb_buffer <= 0) {
+                    cbBadge.className = 'text-xs font-semibold px-2.5 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20';
+                }
+
+                const upnlSign = acct.unrealised_pnl >= 0 ? '+' : '';
+                const upnlColor = acct.unrealised_pnl >= 0 ? 'text-brand-primary' : 'text-brand-danger';
+                document.getElementById('liveAccountSplit').innerHTML = `
+                    <div class="bg-brand-bg rounded p-3 border border-gray-800">
+                        <div class="text-brand-textMuted">合并动态总权益 (Dynamic Equity)</div>
+                        <div class="text-base font-bold text-white mt-1">${Number(acct.dynamic_equity).toFixed(2)} U <span class="${upnlColor} text-xs">(${upnlSign}${Number(acct.unrealised_pnl).toFixed(2)} U 浮盈亏)</span></div>
+                    </div>
+                    <div class="bg-brand-bg rounded p-3 border border-gray-800">
+                        <div class="text-brand-textMuted">主账号 (Pod 1 - N1 截面趋势)</div>
+                        <div class="text-base font-bold text-white mt-1">${Number(acct.main_equity).toFixed(2)} U</div>
+                    </div>
+                    <div class="bg-brand-bg rounded p-3 border border-gray-800">
+                        <div class="text-brand-textMuted">子账号 (Pod 2 - N2 资金费反转)</div>
+                        <div class="text-base font-bold text-white mt-1">${Number(acct.sub_equity).toFixed(2)} U <span class="text-xs text-brand-textMuted">${acct.sub_funded ? '(已激活)' : '(未启用)'}</span></div>
+                    </div>
+                `;
+
+                const openList = reportData.open_positions || [];
+                const posBox = document.getElementById('liveOpenPositionsBox');
+                if (openList.length > 0) {
+                    const pills = openList.map(p => {
+                        const dText = p.side === 'long' ? '多' : '空';
+                        const dCls = p.side === 'long' ? 'text-brand-primary' : 'text-brand-danger';
+                        const uSign = p.unrealised_pnl >= 0 ? '+' : '';
+                        const uCls = p.unrealised_pnl >= 0 ? 'text-brand-primary' : 'text-brand-danger';
+                        return `<span class="inline-block bg-brand-bg border border-gray-800 rounded px-2.5 py-1 mr-2 mb-1">[${p.pod}] <b>${p.symbol}</b> <span class="${dCls} font-bold">${dText} ${p.size}张</span> @ ${formatPrice(p.symbol, p.entry_price)} (<span class="${uCls} font-semibold">${uSign}${Number(p.unrealised_pnl).toFixed(2)} U</span>)</span>`;
+                    }).join('');
+                    posBox.innerHTML = `<span class="text-brand-textMuted mr-2">📌 当前在途持仓:</span>${pills}`;
+                } else {
+                    posBox.innerHTML = `<span class="text-brand-textMuted">📌 当前在途持仓:</span> <span class="text-gray-400">空仓待机中 (0 笔在途)</span>`;
+                }
+            }
+
+            // KPIs
             const pnl_sign = reportData.total_pnl >= 0 ? "+" : "";
             document.getElementById('kpiNetProfit').innerText = pnl_sign + reportData.total_pnl.toFixed(2) + " U";
             const ret_rate = (reportData.return_rate || 0) * 100;
             const ann_rate = (reportData.annualized_return || 0) * 100;
             const ret_sign = ret_rate >= 0 ? "+" : "";
             const ann_sign = ann_rate >= 0 ? "+" : "";
-            if (document.getElementById('kpiReturnRate')) {
-                document.getElementById('kpiReturnRate').innerText = `收益率: ${ret_sign}${ret_rate.toFixed(2)}% | 折算年化: ${ann_sign}${ann_rate.toFixed(2)}%`;
-                document.getElementById('kpiReturnRate').className = ret_rate >= 0 ? "text-xs text-brand-primary font-semibold" : "text-xs text-red-400 font-semibold";
-            }
+            document.getElementById('kpiReturnRate').innerText = `收益率: ${ret_sign}${ret_rate.toFixed(2)}% | 折算年化: ${ann_sign}${ann_rate.toFixed(2)}%`;
+            document.getElementById('kpiReturnRate').className = ret_rate >= 0 ? "text-xs text-brand-primary font-semibold" : "text-xs text-red-400 font-semibold";
             document.getElementById('kpiFee').innerText = "手续费已扣除: " + Math.abs(reportData.total_fee).toFixed(2) + " U";
             document.getElementById('kpiWinRate').innerText = (reportData.win_rate * 100).toFixed(1) + "%";
             document.getElementById('kpiTradesCount').innerText = "总笔数: " + reportData.total_trades + " (赢: " + reportData.win_count + " | 输: " + reportData.loss_count + ")";
             document.getElementById('kpiMaxLosingStreak').innerText = "最大连亏次数: " + reportData.max_losing_streak + " 次";
-            
+
             const pf_str = reportData.profit_factor === null || reportData.profit_factor === Infinity ? "∞" : reportData.profit_factor.toFixed(2);
             document.getElementById('kpiPF').innerText = pf_str;
-            
+
             const wl_str = reportData.ratio_avg_win_loss === null || reportData.ratio_avg_win_loss === Infinity ? "∞" : reportData.ratio_avg_win_loss.toFixed(2);
             document.getElementById('kpiRatioWL').innerText = "盈亏比 (Avg W/L): " + wl_str;
             document.getElementById('kpiCurrentDD').innerText = "当前水下深度: " + reportData.current_drawdown.toFixed(2) + " U (" + (reportData.current_drawdown_pct * 100).toFixed(1) + "%)";
@@ -659,106 +682,40 @@
             document.getElementById('kpiMaxDD').innerText = (reportData.max_drawdown * 100).toFixed(1) + "%";
             document.getElementById('kpiSharpe').innerText = "组合估算夏普比率: " + reportData.sharpe_ratio.toFixed(2);
 
-            // 🔬 3. 更新摩擦损耗审计面板
+            // Friction Audit
             document.getElementById('auditSlippage').innerText = reportData.total_slippage_tax.toFixed(2) + " U";
-            
-            let slipTicksStr = "";
-            let fundingBreakdownStr = "";
             const statsObj = reportData.asset_stats || { "BTC_USDT": reportData.btc_stats || {}, "ETH_USDT": reportData.eth_stats || {} };
-            
-            for (const [sym, st] of Object.entries(statsObj)) {
+            const basket = (reportData.basket && reportData.basket.length > 0) ? reportData.basket : Object.keys(statsObj);
+            const weightLabels = reportData.weight_labels || {};
+
+            let slipTicksArr = [];
+            let fundingArr = [];
+            basket.forEach(sym => {
+                const st = statsObj[sym] || {};
                 const name = sym.split('_')[0];
-                slipTicksStr += `${name}: ${(st.avg_slippage_ticks || 0).toFixed(1)} Ticks | `;
-                fundingBreakdownStr += `${name}: ${(st.total_funding_fee || 0).toFixed(2)} U | `;
-            }
-            document.getElementById('auditSlippageTicks').innerText = slipTicksStr.slice(0, -3);
-            document.getElementById('auditFunding').innerText = reportData.total_funding_fee.toFixed(2) + " U";
-            document.getElementById('auditFundingBreakdown').innerText = fundingBreakdownStr.slice(0, -3);
-            
-            const totalFriction = reportData.total_slippage_tax + reportData.total_funding_fee;
+                slipTicksArr.push(`${name}: ${(st.avg_slippage_ticks || 0).toFixed(1)}T`);
+                fundingArr.push(`${name}: ${(st.total_funding_fee || 0).toFixed(2)}U`);
+            });
+            document.getElementById('auditSlippageTicks').innerText = slipTicksArr.join(' | ');
+            const fundVal = reportData.total_funding_fee || 0;
+            const fundEl = document.getElementById('auditFunding');
+            fundEl.innerText = (fundVal >= 0 ? '+' : '') + fundVal.toFixed(2) + " U";
+            fundEl.className = fundVal >= 0 ? "text-xl font-bold mt-1 text-brand-primary" : "text-xl font-bold mt-1 text-red-400";
+            document.getElementById('auditFundingBreakdown').innerText = fundingArr.join(' | ');
+
+            const totalFriction = reportData.total_slippage_tax - Math.min(0, fundVal);
             document.getElementById('auditTotalFriction').innerText = totalFriction.toFixed(2) + " U";
             document.getElementById('auditFrictionPct').innerText = "占组合毛利润百分比: " + (reportData.friction_ratio * 100).toFixed(1) + "%";
 
-            // 📊 4. 更新资产拆分对比数据 (支持动态多资产)
-            const formatAssetCol = (stats) => {
-                if (!stats) return {};
-                const prefix = (stats.total_pnl || 0) >= 0 ? "+" : "";
-                const colorClass = (stats.total_pnl || 0) >= 0 ? "text-brand-primary" : "text-brand-danger";
-                
-                const wl_val = stats.ratio_avg_win_loss === null || stats.ratio_avg_win_loss === Infinity ? "∞" : (stats.ratio_avg_win_loss || 0).toFixed(2);
-                const pf_val = stats.profit_factor === null || stats.profit_factor === Infinity ? "∞" : (stats.profit_factor || 0).toFixed(2);
-                const holds = `赢: ${stats.avg_win_hold_str || 'N/A'}<br>输: ${stats.avg_loss_hold_str || 'N/A'}`;
+            renderDynamicSections(basket, weightLabels, statsObj, wl_str, pf_str);
 
-                return {
-                    pnl: `<span class="${colorClass}">${prefix}${(stats.total_pnl || 0).toFixed(2)} U</span>`,
-                    trades: `${stats.total_trades || 0} (赢 ${stats.win_count || 0} | 输 ${stats.loss_count || 0})`,
-                    winRate: `${((stats.win_rate || 0) * 100).toFixed(1)}%`,
-                    wl: wl_val,
-                    pf: pf_val,
-                    maxWinLoss: `赢: +${(stats.max_win || 0).toFixed(2)} U<br>亏: ${(stats.max_loss || 0).toFixed(2)} U`,
-                    maxStreak: `${stats.max_losing_streak || 0} 连亏`,
-                    slippage: `${(stats.total_slippage_tax || 0).toFixed(2)} U (${(stats.avg_slippage_ticks || 0).toFixed(1)} Ticks)`,
-                    funding: `${(stats.total_funding_fee || 0).toFixed(2)} U`,
-                    hold: holds
-                };
-            };
-
-            const btcStats = statsObj['BTC_USDT'] || reportData.btc_stats || {};
-            const ethStats = statsObj['ETH_USDT'] || reportData.eth_stats || {};
-            const solStats = statsObj['SOL_USDT'] || {};
-            const dogeStats = statsObj['DOGE_USDT'] || {};
-            const btcCols = formatAssetCol(btcStats);
-            const ethCols = formatAssetCol(ethStats);
-            const solCols = formatAssetCol(solStats);
-            const dogeCols = formatAssetCol(dogeStats);
-
-            const populateCols = (cols, prefix) => {
-                if (document.getElementById(prefix + 'NetProfit')) document.getElementById(prefix + 'NetProfit').innerHTML = cols.pnl || '---';
-                if (document.getElementById(prefix + 'Trades')) document.getElementById(prefix + 'Trades').innerText = cols.trades || '---';
-                if (document.getElementById(prefix + 'WinRate')) document.getElementById(prefix + 'WinRate').innerText = cols.winRate || '---';
-                if (document.getElementById(prefix + 'WL')) document.getElementById(prefix + 'WL').innerText = cols.wl || '---';
-                if (document.getElementById(prefix + 'PF')) document.getElementById(prefix + 'PF').innerText = cols.pf || '---';
-                if (document.getElementById(prefix + 'MaxWinLoss')) document.getElementById(prefix + 'MaxWinLoss').innerHTML = cols.maxWinLoss || '---';
-                if (document.getElementById(prefix + 'MaxStreak')) document.getElementById(prefix + 'MaxStreak').innerText = cols.maxStreak || '---';
-                if (document.getElementById(prefix + 'Slippage')) document.getElementById(prefix + 'Slippage').innerHTML = cols.slippage || '---';
-                if (document.getElementById(prefix + 'FundingVal')) document.getElementById(prefix + 'FundingVal').innerText = cols.funding || '---';
-                if (document.getElementById(prefix + 'HoldDur')) document.getElementById(prefix + 'HoldDur').innerHTML = cols.hold || '---';
-            };
-
-            populateCols(btcCols, 'btc');
-            populateCols(ethCols, 'eth');
-            populateCols(solCols, 'sol');
-            populateCols(dogeCols, 'doge');
-
-
-            // 组合列
-            const combPrefix = reportData.total_pnl >= 0 ? "+" : "";
-            const combColorClass = reportData.total_pnl >= 0 ? "text-brand-primary" : "text-brand-danger";
-            document.getElementById('combNetProfitVal').innerHTML = `<span class="${combColorClass}">${combPrefix}${reportData.total_pnl.toFixed(2)} U</span>`;
-            document.getElementById('combTrades').innerText = reportData.total_trades;
-            document.getElementById('combWinRateVal').innerText = (reportData.win_rate * 100).toFixed(1) + "%";
-            document.getElementById('combWL').innerText = wl_str;
-            document.getElementById('combPFVal').innerText = pf_str;
-            
-            const maxWin_c = (reportData.trades || []).reduce((max, t) => t.net_pnl > max ? t.net_pnl : max, 0);
-            const maxLoss_c = (reportData.trades || []).reduce((min, t) => t.net_pnl < min ? t.net_pnl : min, 0);
-            document.getElementById('combMaxWinLoss').innerHTML = `赢: +${maxWin_c.toFixed(2)} U<br>亏: ${maxLoss_c.toFixed(2)} U`;
-            document.getElementById('combMaxStreakVal').innerText = reportData.max_losing_streak + " 连亏";
-            document.getElementById('combSlippageVal').innerText = reportData.total_slippage_tax.toFixed(2) + " U";
-            document.getElementById('combFundingVal').innerText = reportData.total_funding_fee.toFixed(2) + " U";
-            document.getElementById('combHoldDur').innerHTML = `赢: ${reportData.avg_win_hold_str || 'N/A'}<br>输: ${reportData.avg_loss_hold_str || 'N/A'}`;
-
-            // 5. 初始化组合折线图
             const assetCharts = reportData.asset_chart_data || {
                 "BTC_USDT": reportData.btc_chart_data || [],
                 "ETH_USDT": reportData.eth_chart_data || []
             };
             initChart(reportData.chart_labels, reportData.chart_data, assetCharts);
 
-            // 6. 更新诊断报告
             document.getElementById('ruleEngineReport').innerHTML = reportData.rule_analysis;
-            
-            // 风险建议列表
             const adviceBox = document.getElementById('riskAdviceList');
             adviceBox.innerHTML = '';
             (reportData.risk_advice || []).forEach(advice => {
@@ -767,7 +724,6 @@
                 adviceBox.appendChild(li);
             });
 
-            // AI 诊断面板
             const aiBox = document.getElementById('aiReportBox');
             if (reportData.ai_analysis) {
                 aiBox.style.display = 'block';
@@ -776,15 +732,12 @@
                 aiBox.style.display = 'none';
             }
 
-            // 7. 渲染明细表格
             renderTradesTable();
         }
 
-        // 默认初始化
         window.onload = function() {
             renderDashboard();
         };
     </script>
 </body>
-
 </html>
